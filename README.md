@@ -8,6 +8,7 @@
 [![UI](https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?logo=jetpackcompose&logoColor=white)](https://m3.material.io/)
 [![Audio](https://img.shields.io/badge/Audio-Lossless%20FLAC%20%26%20Media3-FF6F00)](https://developer.android.com/media/media3)
 [![Version](https://img.shields.io/badge/Version-1.35%20(Experience%20Update)-6750A4)](#changelog)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 *Package ID: `cz.danielkr.hummer`*
 
@@ -30,6 +31,7 @@
 4. [Requirements, Formats & Permissions](#requirements-formats--permissions)
 5. [Changelog](#changelog)
 6. [Credits & Acknowledgments](#credits--acknowledgments)
+7. [License](#license)
 
 ---
 
@@ -182,3 +184,9 @@
 - **Creator & Lead Developer**: Daniel (`cz.danielkr.hummer`)
 - **Official Tester**: **Alex Trần • Also Creator Of ShineOs** — Huge thank you for real-device testing, catching edge-case bugs, and providing invaluable feedback that helped shape Hummer and *Immersion Update 1*!
 - **Built With**: [Jetpack Compose](https://developer.android.com/jetpack/compose), [Material 3](https://m3.material.io/), and [AndroidX Media3](https://developer.android.com/media/media3).
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for full details.
