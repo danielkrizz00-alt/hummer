@@ -1,0 +1,36 @@
+package com.example.myapplication.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Minimalist warm-stone & sage fallback palette for Android < 12
+val LightPrimary = Color(0xFF3B5A4C)
+val LightOnPrimary = Color(0xFFFFFFFF)
+val LightPrimaryContainer = Color(0xFFCEE8DA)
+val LightOnPrimaryContainer = Color(0xFF102A1F)
+val LightSecondary = Color(0xFF52635A)
+val LightOnSecondary = Color(0xFFFFFFFF)
+val LightSecondaryContainer = Color(0xFFD5E8DC)
+val LightOnSecondaryContainer = Color(0xFF101F18)
+val LightTertiary = Color(0xFF6B594B)
+val LightBackground = Color(0xFFF9F9F6)
+val LightSurface = Color(0xFFF9F9F6)
+val LightSurfaceVariant = Color(0xFFE6E9E4)
+val LightOnSurface = Color(0xFF191C1A)
+val LightOnSurfaceVariant = Color(0xFF454B47)
+val LightOutline = Color(0xFF747B76)
+
+val DarkPrimary = Color(0xFFB3D1C0)
+val DarkOnPrimary = Color(0xFF173528)
+val DarkPrimaryContainer = Color(0xFF284638)
+val DarkOnPrimaryContainer = Color(0xFFCEE8DA)
+val DarkSecondary = Color(0xFFB9CCC1)
+val DarkOnSecondary = Color(0xFF24342C)
+val DarkSecondaryContainer = Color(0xFF3A4B42)
+val DarkOnSecondaryContainer = Color(0xFFD5E8DC)
+val DarkTertiary = Color(0xFFD5C1B0)
+val DarkBackground = Color(0xFF111312)
+val DarkSurface = Color(0xFF111312)
+val DarkSurfaceVariant = Color(0xFF212623)
+val DarkOnSurface = Color(0xFFE3E7E4)
+val DarkOnSurfaceVariant = Color(0xFFB4BCB7)
+val DarkOutline = Color(0xFF838C87)

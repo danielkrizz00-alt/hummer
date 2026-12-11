@@ -4,10 +4,10 @@
 
 **Lossless Android Audio Player · Tactile Vinyl Turntable · Adaptive Haptics · Landscape Cassette Deck**
 
-[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(API%2024%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
+[![Platform](https://img.shields.io/badge/Platform-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![UI](https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?logo=jetpackcompose&logoColor=white)](https://m3.material.io/)
 [![Audio](https://img.shields.io/badge/Audio-Lossless%20FLAC%20%26%20Media3-FF6F00)](https://developer.android.com/media/media3)
-[![Version](https://img.shields.io/badge/Version-1.2.0%20(Immersion%20Update%201)-6750A4)](#changelog)
+[![Version](https://img.shields.io/badge/Version-1.35%20(Experience%20Update)-6750A4)](#changelog)
 
 *Package ID: `cz.danielkr.hummer`*
 
@@ -25,7 +25,7 @@
    - [Adaptive Haptic Engine & Pre-Analysis](#adaptive-haptic-engine--pre-analysis)
    - [Sound Shaping & Listening Tools](#sound-shaping--listening-tools)
    - [Smart Music Library & Collaboration Parsing](#smart-music-library--collaboration-parsing)
-   - [Developer Options & In-App Release Notes](#developer-options--in-app-release-notes)
+   - [Labs & In-App Release Notes](#labs--in-app-release-notes)
 3. [Installation](#installation)
 4. [Requirements, Formats & Permissions](#requirements-formats--permissions)
 5. [Changelog](#changelog)
@@ -37,7 +37,7 @@
 
 **Hummer** is a modern, offline-first Android music player engineered for audiophiles and tactile listening experiences. Built with **Jetpack Compose (Material 3 Expressive)** and **AndroidX Media3**, Hummer pairs bit-accurate lossless FLAC playback with an interactive vinyl turntable in portrait mode, an edge-to-edge stereo cassette deck in landscape mode, word-synchronized FLAC lyrics, a multi-band hardware equalizer, and a real-time 3-band haptic engine tuned for flagship LRA actuators.
 
-> **Note:** Hummer is currently distributed as prebuilt Android APK releases. Source code is not published at this time.
+> **Note:** This repository contains the Hummer Android app codebase. The proprietary **Adaptive Haptic Engine** and **AutoMix / Crossfade Engine** modules are intentionally excluded from the public repository; prebuilt APKs with full functionality are available on the [Releases](../../releases) page.
 
 ---
 
@@ -74,7 +74,7 @@
   - Automatically detects flagship X-axis Linear Resonant Actuators (LRA) — including Pixel, Samsung, and Xiaomi HyperOS devices — for crisp, frequency-sculpted HD haptics.
   - Graceful fallback to amplitude-modulated / ERM vibration profiles on devices without HD LRA primitives.
   - Fine-grained customization for intensity, frequency band emphasis, beat sensitivity, and mode.
-- **Optional Offline Pre-Analysis**: Pre-computes beat/energy maps for smoother, lower-latency haptic response, with opt-out toggles and one-tap cache clearing in Developer Options.
+- **Optional Offline Pre-Analysis**: Pre-computes beat/energy maps for smoother, lower-latency haptic response, with opt-out toggles and one-tap cache clearing in **Labs**.
 - **First-Launch Compatibility Check**: Evaluates device vibration hardware on first launch and provides tailored haptic guidance.
 
 ### Sound Shaping & Listening Tools
@@ -88,7 +88,10 @@
 - **Up Next Queue**:
   - **Play Next** and **Add to Queue** actions available from any song's menu.
   - Interactive Up Next sheet to jump to queued tracks, remove individual songs, or clear the queue.
-- **Uncluttered Hamburger Menu**: Consolidates Equalizer, Sleep Timer, Queue, Haptic Settings, Track Artwork / Vinyl toggle, Motor Inertia, Library, Developer Options, and Release Notes into one clean menu.
+- **Crossfade & Experimental AutoMix**:
+  - Smooth dual-deck equal-power **Crossfade** (`1–12s`) that overlaps outgoing tails with incoming tracks without volume dips.
+  - **Experimental AutoMix** *(Labs)* analyzes track intros/outros to trim dead silence, adapt overlap duration to musical energy, and subtly match tempos when tracks share compatible BPMs.
+- **Uncluttered Hamburger Menu**: Consolidates Equalizer, Crossfade / AutoMix, Sleep Timer, Queue, Haptic Settings, Track Artwork / Vinyl toggle, Motor Inertia, Library, Labs, and Release Notes into one clean menu.
 
 ### Smart Music Library & Collaboration Parsing
 - **Flexible Storage Access**: Pick any music folder via Android's **Storage Access Framework** (with an optional *Include Subfolders* toggle) or scan your device library via **MediaStore** during first-run setup.
@@ -100,8 +103,10 @@
   - Provides **All / Solo / Collabs** filters and grouped Solo vs. Collaboration sections inside each Artist's page.
 - **Clickable Player Metadata**: Tap the **Artist** or **Album** name on either the portrait player or landscape cassette deck to jump straight to that Artist or Album in the Library.
 
-### Developer Options & In-App Release Notes
-- **Developer Options**: Toggle *Better Visuals* animated track transitions, manage Haptic Pre-Analysis caching, and access diagnostic settings.
+- **Original Album Track Order**: Albums preserve their intended disc and track sequence (`discNumber` → `trackNumber`, with filename fallback) instead of sorting songs alphabetically.
+
+### Labs & In-App Release Notes
+- **Labs**: Enable **Experimental AutoMix**, adjust **Crossfade Length**, toggle *Show Technical Details* and *Better Visuals* animated track transitions, manage Haptic Pre-Analysis caching, and run Device Capability checks.
 - **Automatic Version Changelog**: Automatically shows a "What's New" dialog once after every app update, and can be reopened anytime from the menu.
 
 ---
@@ -120,7 +125,7 @@
 ## Requirements, Formats & Permissions
 
 ### System Requirements
-- **OS**: Android 7.0 (API 24) or higher
+- **OS**: Android 12 (API 31) or higher
 - **Recommended Hardware**: Any Android phone with an X-axis Linear Resonant Actuator (LRA) for full HD audio-reactive haptics *(standard vibration motors are also supported via adaptive fallback)*
 - **Offline-First**: Works 100% locally — no accounts, no cloud sync, no internet permission required
 
@@ -133,7 +138,7 @@
 | Permission | Purpose |
 | :--- | :--- |
 | `READ_MEDIA_AUDIO` *(Android 13+)* | Scan and play local audio files via MediaStore |
-| `READ_EXTERNAL_STORAGE` *(Android 12 & below)* | Legacy local audio file access |
+| `READ_EXTERNAL_STORAGE` *(Android 12)* | Local audio file access on Android 12 (API 31–32) |
 | `VIBRATE` | Drive real-time audio-reactive LRA / ERM haptics |
 | `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Keep lossless audio playing reliably in the background |
 | `POST_NOTIFICATIONS` | Display media playback notification controls on Android 13+ |
@@ -141,6 +146,16 @@
 ---
 
 ## Changelog
+
+### `v1.35` (`versionCode = 5`) — *Experience Update*
+- **Crossfade & Experimental AutoMix**: Smooth dual-deck equal-power **Crossfade** (`1–12s`) plus **Experimental AutoMix** in Labs for silence trimming, energy-aware dynamic overlaps, and subtle BPM tempo matching.
+- **Original Album Track Order**: Albums now follow their intended disc and track sequence (reading FLAC Vorbis, MediaStore, and ID3 tags with filename fallback) and display track numbers in album view.
+- **Developer Options → Labs**: Renamed Developer Options to **Labs**, consolidating Experimental AutoMix, Crossfade tuning, Technical Details, Better Visuals, and Haptic Pre-Analysis.
+
+### `v1.3.0` (`versionCode = 4`) — *Intuition Update*
+- **Artwork View Default & 2D Swipe Gestures**: Album Artwork is now the default stage view (Vinyl Platter remains toggleable from the menu). Swipe left/right on Artwork or Lyrics to skip tracks, and swipe up/down to flip seamlessly between Artwork and Lyrics.
+- **Friendly Audio Quality Tiers & Technical Details Toggle**: Audio quality is shown as **Low**, **Medium**, **High**, **Lossless** (16-bit), **Lossless+** (24-bit), and **Hi-Res Master** (24-bit, 1820+ kbps), with a **Show Technical Details** toggle in Labs to inspect exact codec, bit depth, sample rate (kHz), bitrate (kbps), LRA/ERM, RPM/Hz, and FLAC Vorbis tags.
+- **Persistent Library Index & Reliable Resume**: Keeps your indexed library cached across restarts with automatic background syncing and reliably restores your last played track and position.
 
 ### `v1.2.0` (`versionCode = 3`) — *Immersion Update 1*
 - **Full-Screen Lyrics, Word-by-Word Glow & Pause Dots**: Expand lyrics to full screen, smooth zero-snap line transitions, enlarged word-by-word highlighting on supported FLAC files, and progressive 3-dot instrumental pause countdowns.
