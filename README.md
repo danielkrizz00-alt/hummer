@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![UI](https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?logo=jetpackcompose&logoColor=white)](https://m3.material.io/)
 [![Audio](https://img.shields.io/badge/Audio-Lossless%20FLAC%20%26%20Media3-FF6F00)](https://developer.android.com/media/media3)
-[![Version](https://img.shields.io/badge/Version-1.35%20(Experience%20Update)-6750A4)](#changelog)
+[![Version](https://img.shields.io/badge/Version-1.4.0%20(Expressive%20Flow%20Update)-6750A4)](#changelog)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 *Package ID: `cz.danielkr.hummer`*
@@ -148,6 +148,12 @@
 ---
 
 ## Changelog
+
+### `v1.4.0` (`versionCode = 6`) — *Expressive Flow Update*
+- **Expressive Portrait Player Layout**: Refreshed portrait layout with a clean top bar (no redundant app/haptic header labels), prominent artwork with a live synced lyric teaser underneath, `Switch to vinyl` & `Couple next` pills, morphing Like toggle, live connected audio output indicator, and a peeking Material You **Lyrics** card that scrolls smoothly into the **Vinyl Speed & Pitch Deck**.
+- **3-Zone Tablet UI**: Tablets and large unfolded displays automatically switch to Hummer's 3-zone desktop-inspired workspace with a persistent navigation sidebar, split Now Playing stage (Album Artwork, Vinyl Turntable, or Cassette Deck + Live Lyrics), and persistent bottom transport & audio tools bar.
+- **Liked Songs**: Favorite tracks from the player or library, filter by **Liked** on the Songs tab, and jump into your pinned **Liked Songs** smart playlist in Playlists.
+- **Coupled Songs (Shuffle-Safe & Loop-Free)**: Couple any song to always trigger a chosen next song immediately after it—even in Shuffle mode and live in your active Up Next queue—with automatic cycle and self-coupling prevention.
 
 ### `v1.35` (`versionCode = 5`) — *Experience Update*
 - **Crossfade & Experimental AutoMix**: Smooth dual-deck equal-power **Crossfade** (`1–12s`) plus **Experimental AutoMix** in Labs for silence trimming, energy-aware dynamic overlaps, and subtle BPM tempo matching.

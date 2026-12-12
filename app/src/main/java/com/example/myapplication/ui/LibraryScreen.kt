@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,10 +51,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -91,6 +95,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,7 +126,7 @@ sealed interface LibraryDestination {
     data class Artist(val name: String) : LibraryDestination
 }
 
-private enum class LibraryTab(
+enum class LibraryTab(
     val label: String,
     val icon: ImageVector
 ) {
@@ -162,6 +167,8 @@ private data class ArtistGroup(
 fun LibraryScreen(
     tracks: List<AudioTrack>,
     playlists: List<Playlist>,
+    likedTrackIds: List<String> = emptyList(),
+    coupledSongs: Map<String, String> = emptyMap(),
     currentTrack: AudioTrack?,
     isPlaying: Boolean,
     musicFolderName: String?,
@@ -193,18 +200,44 @@ fun LibraryScreen(
     onRenamePlaylist: (playlistId: String, newName: String) -> Unit,
     onDeletePlaylist: (playlistId: String) -> Unit,
     onAddTrackToPlaylist: (playlistId: String, trackId: String) -> Unit,
-    onRemoveTrackFromPlaylist: (playlistId: String, trackId: String) -> Unit
+    onRemoveTrackFromPlaylist: (playlistId: String, trackId: String) -> Unit,
+    onToggleLikeTrack: (trackId: String) -> Unit = {},
+    onOpenCoupledSongs: (AudioTrack?) -> Unit = {},
+    embeddedInTablet: Boolean = false,
+    externalTab: LibraryTab? = null,
+    externalTabResetKey: Int = 0,
+    onExternalTabChanged: ((LibraryTab) -> Unit)? = null
 ) {
-    var selectedTab by remember { mutableStateOf(LibraryTab.SONGS) }
-    var flacOnly by remember { mutableStateOf(false) }
-    var artistFilter by remember { mutableStateOf(ArtistFilter.ALL) }
+    var selectedTab by rememberSaveable { mutableStateOf(externalTab ?: LibraryTab.SONGS) }
+    var flacOnly by rememberSaveable { mutableStateOf(false) }
+    var likedOnly by rememberSaveable { mutableStateOf(false) }
+    var artistFilter by rememberSaveable { mutableStateOf(ArtistFilter.ALL) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var showFolderControls by remember { mutableStateOf(false) }
+    var showFolderControls by rememberSaveable { mutableStateOf(false) }
 
     // Detail drill-down states
-    var openedAlbumName by remember { mutableStateOf<String?>(null) }
-    var openedArtistName by remember { mutableStateOf<String?>(null) }
-    var openedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var openedAlbumName by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedLikedSongs by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(externalTab, externalTabResetKey) {
+        if (externalTab != null) {
+            selectedTab = externalTab
+            if (initialDestination == LibraryDestination.Root) {
+                openedAlbumName = null
+                openedArtistName = null
+                openedPlaylistId = null
+                openedLikedSongs = false
+            }
+        }
+    }
+
+    val closeLibraryAfterPlay: () -> Unit = {
+        if (!embeddedInTablet) {
+            onBack()
+        }
+    }
 
     // Playlist dialog states
     var trackForPlaylistPicker by remember { mutableStateOf<AudioTrack?>(null) }
@@ -212,9 +245,16 @@ fun LibraryScreen(
     var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
     var playlistForAddingTracks by remember { mutableStateOf<Playlist?>(null) }
 
-    val filteredTracks = remember(tracks, flacOnly, searchQuery) {
-        val base = if (flacOnly) tracks.filter { it.isFlac } else tracks
-        TrackSorting.filterByQuery(base, searchQuery)
+    val likedSet = remember(likedTrackIds) { likedTrackIds.toSet() }
+    val tracksById = remember(tracks) { tracks.associateBy { it.id } }
+    val likedTracks = remember(likedTrackIds, tracksById) {
+        likedTrackIds.mapNotNull { tracksById[it] }
+    }
+
+    val filteredTracks = remember(tracks, flacOnly, likedOnly, likedSet, searchQuery) {
+        val afterFlac = if (flacOnly) tracks.filter { it.isFlac } else tracks
+        val afterLiked = if (likedOnly) afterFlac.filter { it.id in likedSet } else afterFlac
+        TrackSorting.filterByQuery(afterLiked, searchQuery)
     }
 
     val albumGroups = remember(filteredTracks) {
@@ -285,6 +325,7 @@ fun LibraryScreen(
                 if (searchQuery.isNotEmpty()) onSearchQueryChanged("")
                 flacOnly = false
                 selectedTab = LibraryTab.ALBUMS
+                onExternalTabChanged?.invoke(LibraryTab.ALBUMS)
                 val matched = tracks
                     .map { it.album.ifBlank { "Unknown Album" } }
                     .firstOrNull { it.equals(initialDestination.name, ignoreCase = true) }
@@ -300,6 +341,7 @@ fun LibraryScreen(
                 flacOnly = false
                 artistFilter = ArtistFilter.ALL
                 selectedTab = LibraryTab.ARTISTS
+                onExternalTabChanged?.invoke(LibraryTab.ARTISTS)
                 val targetName = ArtistParser.extract(initialDestination.name).primaryArtist
                 openedArtistName = targetName
                 openedAlbumName = null
@@ -316,11 +358,11 @@ fun LibraryScreen(
             openedAlbumName != null -> openedAlbumName = null
             openedArtistName != null -> openedArtistName = null
             openedPlaylistId != null -> openedPlaylistId = null
+            openedLikedSongs -> openedLikedSongs = false
             else -> onBack()
         }
     }
 
-    val tracksById = remember(tracks) { tracks.associateBy { it.id } }
     val openedAlbum = remember(albumGroups, openedAlbumName) {
         openedAlbumName?.let { name -> albumGroups.firstOrNull { it.name.equals(name, ignoreCase = true) } }
     }
@@ -335,6 +377,7 @@ fun LibraryScreen(
         if (searchQuery.isNotEmpty()) onSearchQueryChanged("")
         artistFilter = ArtistFilter.ALL
         selectedTab = LibraryTab.ARTISTS
+        onExternalTabChanged?.invoke(LibraryTab.ARTISTS)
         openedAlbumName = null
         openedPlaylistId = null
         openedArtistName = artistName
@@ -342,6 +385,7 @@ fun LibraryScreen(
     val navigateToAlbum: (String) -> Unit = { albumName ->
         if (searchQuery.isNotEmpty()) onSearchQueryChanged("")
         selectedTab = LibraryTab.ALBUMS
+        onExternalTabChanged?.invoke(LibraryTab.ALBUMS)
         openedArtistName = null
         openedPlaylistId = null
         openedAlbumName = albumName
@@ -349,8 +393,9 @@ fun LibraryScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (embeddedInTablet) WindowInsets(0, 0, 0, 0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
-            if (currentTrack != null) {
+            if (!embeddedInTablet && currentTrack != null) {
                 LibraryMiniPlayerBar(
                     track = currentTrack,
                     isPlaying = isPlaying,
@@ -365,7 +410,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+                .padding(horizontal = if (embeddedInTablet) 24.dp else 18.dp, vertical = if (embeddedInTablet) 14.dp else 8.dp)
         ) {
             // Top bar
             Row(
@@ -374,16 +419,18 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to player"
-                        )
+                    if (!embeddedInTablet) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to player"
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
                     }
-                    Spacer(modifier = Modifier.width(2.dp))
                     Column {
                         Text(
-                            text = "Library",
+                            text = if (embeddedInTablet) selectedTab.label else "Library",
                             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -453,80 +500,83 @@ fun LibraryScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Material You Icon-Driven Category Switcher (Songs / Albums / Artists / Playlists)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LibraryTab.entries.forEach { tab ->
-                    val isSelected = selectedTab == tab
-                    val cornerRadius by animateDpAsState(
-                        targetValue = if (isSelected) 16.dp else 24.dp,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "tabShape"
-                    )
-                    val containerColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        animationSpec = tween(220),
-                        label = "tabBg"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(220),
-                        label = "tabFg"
-                    )
+            // Material You Icon-Driven Category Switcher (hidden on tablet since sidebar drives section switching)
+            if (!embeddedInTablet) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LibraryTab.entries.forEach { tab ->
+                        val isSelected = selectedTab == tab
+                        val cornerRadius by animateDpAsState(
+                            targetValue = if (isSelected) 16.dp else 24.dp,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "tabShape"
+                        )
+                        val containerColor by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            animationSpec = tween(220),
+                            label = "tabBg"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            animationSpec = tween(220),
+                            label = "tabFg"
+                        )
 
-                    Surface(
-                        shape = RoundedCornerShape(cornerRadius),
-                        color = containerColor,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(cornerRadius))
-                            .clickable {
-                                selectedTab = tab
-                                openedAlbumName = null
-                                openedArtistName = null
-                                openedPlaylistId = null
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                        Surface(
+                            shape = RoundedCornerShape(cornerRadius),
+                            color = containerColor,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(cornerRadius))
+                                .clickable {
+                                    selectedTab = tab
+                                    onExternalTabChanged?.invoke(tab)
+                                    openedAlbumName = null
+                                    openedArtistName = null
+                                    openedPlaylistId = null
+                                }
                         ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                ),
-                                color = contentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             // Search bar (for Songs, Albums, Artists)
             if (selectedTab != LibraryTab.PLAYLISTS && openedAlbum == null && openedArtist == null) {
@@ -582,7 +632,11 @@ fun LibraryScreen(
 
             // Tab Content with smooth Material You crossfade
             AnimatedContent(
-                targetState = Triple(selectedTab, openedAlbum?.name ?: openedArtist?.name ?: openedPlaylist?.id, flacOnly),
+                targetState = Triple(
+                    selectedTab,
+                    openedAlbum?.name ?: openedArtist?.name ?: openedPlaylist?.id ?: if (openedLikedSongs) "__liked__" else null,
+                    flacOnly to likedOnly
+                ),
                 transitionSpec = {
                     fadeIn(tween(200)) togetherWith fadeOut(tween(160))
                 },
@@ -603,7 +657,7 @@ fun LibraryScreen(
                                 FilledTonalButton(
                                     onClick = {
                                         onShufflePlay(filteredTracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     },
                                     enabled = filteredTracks.isNotEmpty(),
                                     shape = RoundedCornerShape(14.dp),
@@ -686,6 +740,25 @@ fun LibraryScreen(
                                 )
 
                                 FilterChip(
+                                    selected = likedOnly,
+                                    onClick = { likedOnly = !likedOnly },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (likedOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    },
+                                    label = { Text("Liked (${likedTracks.size})") },
+                                    border = null,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                                    )
+                                )
+
+                                FilterChip(
                                     selected = flacOnly,
                                     onClick = { flacOnly = !flacOnly },
                                     label = { Text("FLAC Only") },
@@ -702,9 +775,17 @@ fun LibraryScreen(
 
                             if (filteredTracks.isEmpty()) {
                                 LibraryEmptyPlaceholder(
-                                    icon = Icons.Rounded.MusicNote,
-                                    title = if (searchQuery.isNotBlank()) "No matching songs" else "No songs found",
-                                    subtitle = if (flacOnly) "Disable FLAC filter or open a folder with FLAC files." else "Pick a music folder or tap Open above."
+                                    icon = if (likedOnly) Icons.Rounded.FavoriteBorder else Icons.Rounded.MusicNote,
+                                    title = when {
+                                        searchQuery.isNotBlank() -> "No matching songs"
+                                        likedOnly -> "No liked songs yet"
+                                        else -> "No songs found"
+                                    },
+                                    subtitle = when {
+                                        likedOnly -> "Tap the heart icon on any song to save it to Liked Songs."
+                                        flacOnly -> "Disable FLAC filter or open a folder with FLAC files."
+                                        else -> "Pick a music folder or tap Open above."
+                                    }
                                 )
                             } else {
                                 val songsListState = rememberLazyListState()
@@ -725,10 +806,14 @@ fun LibraryScreen(
                                             LibraryTrackRow(
                                                 track = track,
                                                 isCurrent = track.id == currentTrack?.id,
+                                                isLiked = track.id in likedSet,
+                                                isCoupled = track.id in coupledSongs,
                                                 onClick = {
                                                     onSelectTrack(track, filteredTracks)
-                                                    onBack()
+                                                    closeLibraryAfterPlay()
                                                 },
+                                                onToggleLike = { onToggleLikeTrack(track.id) },
+                                                onCoupleTrack = { onOpenCoupledSongs(track) },
                                                 onPlayNext = { onPlayNext(track) },
                                                 onAddToQueue = { onAddToQueue(track) },
                                                 onAddToPlaylist = { trackForPlaylistPicker = track },
@@ -772,24 +857,28 @@ fun LibraryScreen(
                                 subtitle = "${openedAlbum.artist} · ${openedAlbum.tracks.size} ${if (openedAlbum.tracks.size == 1) "song" else "songs"}",
                                 tracks = openedAlbum.tracks,
                                 currentTrackId = currentTrack?.id,
+                                likedTrackIds = likedSet,
+                                coupledSongs = coupledSongs,
                                 isCircularArt = false,
                                 onBack = { openedAlbumName = null },
                                 onPlayAll = {
                                     if (openedAlbum.tracks.isNotEmpty()) {
                                         onSelectTrack(openedAlbum.tracks.first(), openedAlbum.tracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onShuffle = {
                                     if (openedAlbum.tracks.isNotEmpty()) {
                                         onShufflePlay(openedAlbum.tracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onSelectTrack = { track ->
                                     onSelectTrack(track, openedAlbum.tracks)
-                                    onBack()
+                                    closeLibraryAfterPlay()
                                 },
+                                onToggleLike = onToggleLikeTrack,
+                                onCoupleTrack = { onOpenCoupledSongs(it) },
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onAddToPlaylist = { trackForPlaylistPicker = it },
@@ -849,23 +938,27 @@ fun LibraryScreen(
                             ArtistDetailView(
                                 artist = openedArtist,
                                 currentTrackId = currentTrack?.id,
+                                likedTrackIds = likedSet,
+                                coupledSongs = coupledSongs,
                                 onBack = { openedArtistName = null },
                                 onPlayAll = {
                                     if (openedArtist.tracks.isNotEmpty()) {
                                         onSelectTrack(openedArtist.tracks.first(), openedArtist.tracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onShuffle = {
                                     if (openedArtist.tracks.isNotEmpty()) {
                                         onShufflePlay(openedArtist.tracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onSelectTrack = { track, queue ->
                                     onSelectTrack(track, queue)
-                                    onBack()
+                                    closeLibraryAfterPlay()
                                 },
+                                onToggleLike = onToggleLikeTrack,
+                                onCoupleTrack = { onOpenCoupledSongs(it) },
                                 onPlayNext = onPlayNext,
                                 onAddToQueue = onAddToQueue,
                                 onAddToPlaylist = { trackForPlaylistPicker = it },
@@ -951,7 +1044,7 @@ fun LibraryScreen(
                                                     onClick = { openedArtistName = artist.name },
                                                     onShuffle = {
                                                         onShufflePlay(artist.tracks)
-                                                        onBack()
+                                                        closeLibraryAfterPlay()
                                                     }
                                                 )
                                             }
@@ -977,7 +1070,43 @@ fun LibraryScreen(
                     }
 
                     LibraryTab.PLAYLISTS -> {
-                        if (openedPlaylist != null) {
+                        if (openedLikedSongs) {
+                            GroupDetailView(
+                                icon = Icons.Rounded.Favorite,
+                                title = "Liked Songs",
+                                subtitle = "${likedTracks.size} ${if (likedTracks.size == 1) "song" else "songs"}",
+                                tracks = likedTracks,
+                                currentTrackId = currentTrack?.id,
+                                likedTrackIds = likedSet,
+                                coupledSongs = coupledSongs,
+                                isCircularArt = false,
+                                showTrackNumbers = false,
+                                onBack = { openedLikedSongs = false },
+                                onPlayAll = {
+                                    if (likedTracks.isNotEmpty()) {
+                                        onSelectTrack(likedTracks.first(), likedTracks)
+                                        closeLibraryAfterPlay()
+                                    }
+                                },
+                                onShuffle = {
+                                    if (likedTracks.isNotEmpty()) {
+                                        onShufflePlay(likedTracks)
+                                        closeLibraryAfterPlay()
+                                    }
+                                },
+                                onSelectTrack = { track ->
+                                    onSelectTrack(track, likedTracks)
+                                    closeLibraryAfterPlay()
+                                },
+                                onToggleLike = onToggleLikeTrack,
+                                onCoupleTrack = { onOpenCoupledSongs(it) },
+                                onPlayNext = onPlayNext,
+                                onAddToQueue = onAddToQueue,
+                                onAddToPlaylist = { trackForPlaylistPicker = it },
+                                onGoToArtist = navigateToArtist,
+                                onGoToAlbum = navigateToAlbum
+                            )
+                        } else if (openedPlaylist != null) {
                             val playlistTracks = remember(openedPlaylist, tracksById) {
                                 openedPlaylist.trackIds.mapNotNull { tracksById[it] }
                             }
@@ -989,20 +1118,20 @@ fun LibraryScreen(
                                 onPlayAll = {
                                     if (playlistTracks.isNotEmpty()) {
                                         onSelectTrack(playlistTracks.first(), playlistTracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onShufflePlay = {
                                     if (playlistTracks.isNotEmpty()) {
                                         onShufflePlay(playlistTracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onAddTracksClick = { playlistForAddingTracks = openedPlaylist },
                                 onRenameClick = { playlistToRename = openedPlaylist },
                                 onSelectTrack = { track ->
                                     onSelectTrack(track, playlistTracks)
-                                    onBack()
+                                    closeLibraryAfterPlay()
                                 },
                                 onRemoveTrack = { track ->
                                     onRemoveTrackFromPlaylist(openedPlaylist.id, track.id)
@@ -1013,14 +1142,24 @@ fun LibraryScreen(
                         } else {
                             LibraryPlaylistsOverview(
                                 playlists = playlists,
+                                likedTracks = likedTracks,
+                                coupledCount = coupledSongs.size,
                                 tracksById = tracksById,
+                                onOpenLikedSongs = { openedLikedSongs = true },
+                                onShuffleLikedSongs = {
+                                    if (likedTracks.isNotEmpty()) {
+                                        onShufflePlay(likedTracks)
+                                        closeLibraryAfterPlay()
+                                    }
+                                },
+                                onOpenCoupledSongs = { onOpenCoupledSongs(currentTrack) },
                                 onCreateNewClick = { showCreatePlaylistDialog = true },
                                 onOpenPlaylist = { openedPlaylistId = it.id },
                                 onShufflePlaylist = { pl ->
                                     val plTracks = pl.trackIds.mapNotNull { tracksById[it] }
                                     if (plTracks.isNotEmpty()) {
                                         onShufflePlay(plTracks)
-                                        onBack()
+                                        closeLibraryAfterPlay()
                                     }
                                 },
                                 onDeletePlaylist = onDeletePlaylist
@@ -1305,10 +1444,14 @@ private fun ArtistListCard(
 private fun ArtistDetailView(
     artist: ArtistGroup,
     currentTrackId: String?,
+    likedTrackIds: Set<String> = emptySet(),
+    coupledSongs: Map<String, String> = emptyMap(),
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
     onSelectTrack: (AudioTrack, List<AudioTrack>) -> Unit,
+    onToggleLike: (String) -> Unit = {},
+    onCoupleTrack: (AudioTrack) -> Unit = {},
     onPlayNext: (AudioTrack) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
     onAddToPlaylist: (AudioTrack) -> Unit,
@@ -1412,7 +1555,11 @@ private fun ArtistDetailView(
                     LibraryTrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
+                        isLiked = track.id in likedTrackIds,
+                        isCoupled = track.id in coupledSongs,
                         onClick = { onSelectTrack(track, artist.soloTracks) },
+                        onToggleLike = { onToggleLike(track.id) },
+                        onCoupleTrack = { onCoupleTrack(track) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
@@ -1436,8 +1583,12 @@ private fun ArtistDetailView(
                     LibraryTrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
+                        isLiked = track.id in likedTrackIds,
+                        isCoupled = track.id in coupledSongs,
                         showCollabBadge = true,
                         onClick = { onSelectTrack(track, artist.collabTracks) },
+                        onToggleLike = { onToggleLike(track.id) },
+                        onCoupleTrack = { onCoupleTrack(track) },
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
@@ -1491,11 +1642,16 @@ private fun GroupDetailView(
     subtitle: String,
     tracks: List<AudioTrack>,
     currentTrackId: String?,
+    likedTrackIds: Set<String> = emptySet(),
+    coupledSongs: Map<String, String> = emptyMap(),
     isCircularArt: Boolean,
+    showTrackNumbers: Boolean = !isCircularArt,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
     onSelectTrack: (AudioTrack) -> Unit,
+    onToggleLike: (String) -> Unit = {},
+    onCoupleTrack: (AudioTrack) -> Unit = {},
     onPlayNext: (AudioTrack) -> Unit,
     onAddToQueue: (AudioTrack) -> Unit,
     onAddToPlaylist: (AudioTrack) -> Unit,
@@ -1584,12 +1740,16 @@ private fun GroupDetailView(
                 LibraryTrackRow(
                     track = track,
                     isCurrent = track.id == currentTrackId,
-                    trackNumberBadge = if (!isCircularArt) {
+                    isLiked = track.id in likedTrackIds,
+                    isCoupled = track.id in coupledSongs,
+                    trackNumberBadge = if (showTrackNumbers) {
                         track.trackNumber ?: TrackSorting.parseFilenameTrackOrder(track.displayName).second
                     } else {
                         null
                     },
                     onClick = { onSelectTrack(track) },
+                    onToggleLike = { onToggleLike(track.id) },
+                    onCoupleTrack = { onCoupleTrack(track) },
                     onPlayNext = { onPlayNext(track) },
                     onAddToQueue = { onAddToQueue(track) },
                     onAddToPlaylist = { onAddToPlaylist(track) },
@@ -1822,10 +1982,14 @@ private fun LibraryEmptyPlaceholder(
 private fun LibraryTrackRow(
     track: AudioTrack,
     isCurrent: Boolean,
+    isLiked: Boolean = false,
+    isCoupled: Boolean = false,
     showCollabBadge: Boolean = false,
     trackNumberBadge: Int? = null,
     removeAction: (() -> Unit)? = null,
     onClick: () -> Unit,
+    onToggleLike: (() -> Unit)? = null,
+    onCoupleTrack: (() -> Unit)? = null,
     onPlayNext: () -> Unit = {},
     onAddToQueue: () -> Unit = {},
     onAddToPlaylist: (() -> Unit)? = null,
@@ -1929,6 +2093,24 @@ private fun LibraryTrackRow(
                 )
             }
             Spacer(modifier = Modifier.width(6.dp))
+            if (isCoupled) {
+                Icon(
+                    imageVector = Icons.Rounded.Link,
+                    contentDescription = "Coupled song",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            if (isLiked) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = "Liked song",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             if (showCollabBadge || parsedArtists.isCollaboration) {
                 Surface(
                     shape = RoundedCornerShape(7.dp),
@@ -1981,6 +2163,41 @@ private fun LibraryTrackRow(
                         shape = RoundedCornerShape(16.dp),
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
+                        if (onToggleLike != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (isLiked) "Remove from Liked" else "Like Song") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = null,
+                                        tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleLike()
+                                }
+                            )
+                        }
+                        if (onCoupleTrack != null) {
+                            DropdownMenuItem(
+                                text = { Text(if (isCoupled) "Edit Coupled Song" else "Couple Next Song") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Link,
+                                        contentDescription = null,
+                                        tint = if (isCoupled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onCoupleTrack()
+                                }
+                            )
+                        }
+                        if (onToggleLike != null || onCoupleTrack != null) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        }
                         DropdownMenuItem(
                             text = { Text("Play Next") },
                             leadingIcon = { Icon(Icons.Rounded.QueuePlayNext, contentDescription = null) },
@@ -2052,7 +2269,12 @@ private fun LibraryTrackRow(
 @Composable
 private fun LibraryPlaylistsOverview(
     playlists: List<Playlist>,
+    likedTracks: List<AudioTrack>,
+    coupledCount: Int,
     tracksById: Map<String, AudioTrack>,
+    onOpenLikedSongs: () -> Unit,
+    onShuffleLikedSongs: () -> Unit,
+    onOpenCoupledSongs: () -> Unit,
     onCreateNewClick: () -> Unit,
     onOpenPlaylist: (Playlist) -> Unit,
     onShufflePlaylist: (Playlist) -> Unit,
@@ -2069,68 +2291,153 @@ private fun LibraryPlaylistsOverview(
             Text("New Playlist", style = MaterialTheme.typography.labelLarge)
         }
         Spacer(modifier = Modifier.height(10.dp))
-        if (playlists.isEmpty()) {
-            LibraryEmptyPlaceholder(
-                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                title = "No playlists yet",
-                subtitle = "Create a playlist or tap ⋮ on any song to add one."
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 14.dp)
-            ) {
-                items(playlists, key = { it.id }) { playlist ->
-                    val availableCount = playlist.trackIds.count { it in tracksById }
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 14.dp)
+        ) {
+            // Pinned Smart Playlist: Liked Songs
+            item(key = "smart_liked_songs") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenLikedSongs)
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable { onOpenPlaylist(playlist) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Liked Songs",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = playlist.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "$availableCount ${if (availableCount == 1) "song" else "songs"}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (availableCount > 0) {
-                                IconButton(onClick = { onShufflePlaylist(playlist) }) {
-                                    Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle playlist", modifier = Modifier.size(20.dp))
-                                }
-                            }
-                            IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                            Text(
+                                text = "${likedTracks.size} ${if (likedTracks.size == 1) "song" else "songs"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        if (likedTracks.isNotEmpty()) {
+                            IconButton(onClick = onShuffleLikedSongs) {
                                 Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete playlist",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = "Shuffle liked songs",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Coupled Songs quick manager card
+            item(key = "smart_coupled_songs") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenCoupledSongs)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Coupled Songs",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (coupledCount == 0) {
+                                    "Link two songs so one always follows the other"
+                                } else {
+                                    "$coupledCount active ${if (coupledCount == 1) "pair" else "pairs"} · works on Shuffle"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(playlists, key = { it.id }) { playlist ->
+                val availableCount = playlist.trackIds.count { it in tracksById }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { onOpenPlaylist(playlist) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "$availableCount ${if (availableCount == 1) "song" else "songs"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (availableCount > 0) {
+                            IconButton(onClick = { onShufflePlaylist(playlist) }) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle playlist", modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        IconButton(onClick = { onDeletePlaylist(playlist.id) }) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete playlist",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }

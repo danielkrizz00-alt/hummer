@@ -24,6 +24,29 @@ object AppChangelog {
 
     val releases: List<AppReleaseNotes> = listOf(
         AppReleaseNotes(
+            versionCode = 6,
+            versionName = "1.4.0",
+            headline = "Expressive Flow Update",
+            entries = listOf(
+                ChangelogEntry(
+                    title = "Expressive Portrait Player Layout",
+                    detail = "Refreshed portrait player with a clean top bar, live synced lyric teaser under the artwork, quick Switch to Vinyl & Couple Next pills, connected audio output indicator, and a peeking Material You Lyrics card that scrolls into the Vinyl Speed Deck."
+                ),
+                ChangelogEntry(
+                    title = "3-Zone Tablet UI",
+                    detail = "Tablets and large screens now automatically use Hummer's 3-zone layout with a persistent navigation sidebar, split Now Playing & Live Lyrics stage (Artwork, Vinyl, or Cassette Deck), and a full bottom transport bar."
+                ),
+                ChangelogEntry(
+                    title = "Liked Songs",
+                    detail = "Tap the heart button on the player or any library track to save favorites, filter Songs by Liked, and play directly from the pinned Liked Songs card in Playlists."
+                ),
+                ChangelogEntry(
+                    title = "Coupled Songs (Shuffle-Safe)",
+                    detail = "Link any song so a chosen follow-up track always plays immediately after it—even in Shuffle mode and live in your current Up Next queue—with built-in protection against self-links and loops."
+                )
+            )
+        ),
+        AppReleaseNotes(
             versionCode = 5,
             versionName = "1.35",
             headline = "Experience Update",

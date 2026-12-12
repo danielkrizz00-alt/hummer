@@ -39,6 +39,8 @@ import com.example.myapplication.haptics.HapticTimelineCache
 import com.example.myapplication.haptics.PreAnalysisStatus
 import com.example.myapplication.haptics.TrackHapticPreAnalyzer
 import com.example.myapplication.haptics.TrackHapticTimeline
+import com.example.myapplication.playback.CoupledSongsEngine
+import com.example.myapplication.playback.CouplingValidation
 import com.example.myapplication.playback.EqPreset
 import com.example.myapplication.playback.EqState
 import com.example.myapplication.playback.PlaybackBridge
@@ -70,6 +72,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val initialConfig = preferences.loadConfig()
     private val initialPlaylists = preferences.loadPlaylists()
+    private val initialLikedTrackIds = preferences.loadLikedTrackIds()
+    private val initialCoupledSongs = CoupledSongsEngine.sanitizeCouplings(preferences.loadCoupledSongs())
     private val initialLastPlayed = preferences.loadLastPlayed()
     private val initialDeviceReport = DeviceCapabilityChecker.inspect(appContext, hapticEngine.capabilities)
     private val initialCacheStats = hapticCache.getCacheStats()
@@ -87,6 +91,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             sortOption = initialConfig.sortOption,
             sortAscending = initialConfig.sortAscending,
             playlists = initialPlaylists,
+            likedTrackIds = initialLikedTrackIds,
+            coupledSongs = initialCoupledSongs,
             showVinylPlatter = initialConfig.showVinylPlatter,
             deviceReport = initialDeviceReport,
             hideCompatibilityWarningPermanently = initialConfig.hideCompatibilityWarningPermanently,
@@ -131,6 +137,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingQueue: List<AudioTrack>? = null
     private var pendingPositionMs: Long = 0L
     private var pendingAutoPlay: Boolean = false
+    private var unshuffledQueue: List<AudioTrack> = emptyList()
     private var hasBootstrappedLibrary: Boolean = false
     private var lastAutoIndexAtMs: Long = 0L
     private var mediaStoreObserverRegistered: Boolean = false
@@ -167,7 +174,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            _uiState.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+            // Hummer manages coupled-safe shuffle order directly inside the queue rather than ExoPlayer's internal shuffle.
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -319,7 +326,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     val mediaController = future.get()
                     controller = mediaController
                     mediaController.addListener(playerListener)
-                    mediaController.shuffleModeEnabled = _uiState.value.shuffleEnabled
+                    mediaController.shuffleModeEnabled = false
                     applySpeedAndLinkedPitch(_uiState.value.speed)
 
                     val hasLiveSession = mediaController.currentMediaItem != null &&
@@ -620,28 +627,50 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun playNextInQueue(track: AudioTrack) {
         hapticEngine.playTransportTap()
         val ctrl = controller
-        if (ctrl == null || ctrl.mediaItemCount == 0 || _uiState.value.currentTrack == null) {
-            selectTrack(track, queue = listOf(track), autoPlay = true)
+        val stateSnap = _uiState.value
+        val chain = listOf(track) + CoupledSongsEngine.resolveCoupledSuffix(
+            trackId = track.id,
+            couplings = stateSnap.coupledSongs,
+            allTracksById = buildTrackLookup(stateSnap)
+        )
+        if (ctrl == null || ctrl.mediaItemCount == 0 || stateSnap.currentTrack == null) {
+            selectTrack(track, queue = chain, autoPlay = true)
             _uiState.update { it.copy(snackbarMessage = "Playing ${track.title}") }
             return
         }
         val insertIndex = (ctrl.currentMediaItemIndex + 1).coerceIn(0, ctrl.mediaItemCount)
-        ctrl.addMediaItem(insertIndex, buildMediaItem(track))
+        ctrl.addMediaItems(insertIndex, chain.map { buildMediaItem(it) })
         syncQueueFromController()
-        _uiState.update { it.copy(snackbarMessage = "Playing next: ${track.title}") }
+        val msg = if (chain.size > 1) {
+            "Playing next: ${track.title} + ${chain.size - 1} coupled"
+        } else {
+            "Playing next: ${track.title}"
+        }
+        _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
     fun addToQueueEnd(track: AudioTrack) {
         hapticEngine.playTransportTap()
         val ctrl = controller
-        if (ctrl == null || ctrl.mediaItemCount == 0 || _uiState.value.currentTrack == null) {
-            selectTrack(track, queue = listOf(track), autoPlay = true)
+        val stateSnap = _uiState.value
+        val chain = listOf(track) + CoupledSongsEngine.resolveCoupledSuffix(
+            trackId = track.id,
+            couplings = stateSnap.coupledSongs,
+            allTracksById = buildTrackLookup(stateSnap)
+        )
+        if (ctrl == null || ctrl.mediaItemCount == 0 || stateSnap.currentTrack == null) {
+            selectTrack(track, queue = chain, autoPlay = true)
             _uiState.update { it.copy(snackbarMessage = "Playing ${track.title}") }
             return
         }
-        ctrl.addMediaItem(buildMediaItem(track))
+        ctrl.addMediaItems(chain.map { buildMediaItem(it) })
         syncQueueFromController()
-        _uiState.update { it.copy(snackbarMessage = "Added to queue: ${track.title}") }
+        val msg = if (chain.size > 1) {
+            "Added to queue: ${track.title} + ${chain.size - 1} coupled"
+        } else {
+            "Added to queue: ${track.title}"
+        }
+        _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
     fun jumpToQueueIndex(index: Int) {
@@ -1248,18 +1277,139 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleShuffleMode() {
         hapticEngine.playTransportTap()
-        val next = !_uiState.value.shuffleEnabled
+        val stateSnap = _uiState.value
+        val next = !stateSnap.shuffleEnabled
         _uiState.update { it.copy(shuffleEnabled = next) }
-        controller?.shuffleModeEnabled = next
+
+        val ctrl = controller ?: return
+        ctrl.shuffleModeEnabled = false
+        val currentTrack = stateSnap.currentTrack ?: return
+        val source = unshuffledQueue.ifEmpty { stateSnap.queueTracks.ifEmpty { stateSnap.tracks } }
+        val newUpcoming = CoupledSongsEngine.buildUpcomingForShuffleToggle(
+            currentTrack = currentTrack,
+            unshuffledSource = source,
+            shuffleEnabled = next,
+            couplings = stateSnap.coupledSongs,
+            allTracksById = buildTrackLookup(stateSnap)
+        )
+        replaceUpcomingInController(ctrl, newUpcoming)
     }
 
     fun shufflePlay(tracks: List<AudioTrack>) {
         if (tracks.isEmpty()) return
         hapticEngine.playTransportTap()
         _uiState.update { it.copy(shuffleEnabled = true) }
-        controller?.shuffleModeEnabled = true
+        controller?.shuffleModeEnabled = false
         val randomTrack = tracks.random()
         selectTrack(randomTrack, queue = tracks, autoPlay = true)
+    }
+
+    // --- Liked Songs & Coupled Songs ---
+
+    fun toggleLikeTrack(trackId: String) {
+        if (trackId.isBlank()) return
+        hapticEngine.playTransportTap()
+        val current = _uiState.value.likedTrackIds
+        val updated = if (trackId in current) {
+            current.filterNot { it == trackId }
+        } else {
+            listOf(trackId) + current
+        }
+        _uiState.update { it.copy(likedTrackIds = updated) }
+        preferences.saveLikedTrackIds(updated)
+    }
+
+    fun setCoupledSong(sourceTrackId: String, nextTrackId: String): Boolean {
+        val stateSnap = _uiState.value
+        val validation = CoupledSongsEngine.validateCoupling(
+            sourceTrackId = sourceTrackId,
+            nextTrackId = nextTrackId,
+            existingCouplings = stateSnap.coupledSongs
+        )
+        if (validation is CouplingValidation.Invalid) {
+            _uiState.update { it.copy(snackbarMessage = validation.reason) }
+            return false
+        }
+
+        hapticEngine.playTransportTap()
+        val updated = LinkedHashMap(stateSnap.coupledSongs).apply {
+            put(sourceTrackId, nextTrackId)
+        }
+        val lookup = buildTrackLookup(stateSnap)
+        val sourceTitle = lookup[sourceTrackId]?.title ?: "Song"
+        val nextTitle = lookup[nextTrackId]?.title ?: "Next song"
+
+        _uiState.update {
+            it.copy(
+                coupledSongs = updated,
+                snackbarMessage = "Coupled: $nextTitle will always follow $sourceTitle"
+            )
+        }
+        preferences.saveCoupledSongs(updated)
+        reconcileActiveQueueWithCouplings(updated)
+        return true
+    }
+
+    fun removeCoupledSong(sourceTrackId: String) {
+        val stateSnap = _uiState.value
+        if (sourceTrackId !in stateSnap.coupledSongs) return
+        hapticEngine.playTransportTap()
+        val updated = LinkedHashMap(stateSnap.coupledSongs).apply {
+            remove(sourceTrackId)
+        }
+        val sourceTitle = buildTrackLookup(stateSnap)[sourceTrackId]?.title ?: "Song"
+        _uiState.update {
+            it.copy(
+                coupledSongs = updated,
+                snackbarMessage = "Uncoupled $sourceTitle"
+            )
+        }
+        preferences.saveCoupledSongs(updated)
+        reconcileActiveQueueWithCouplings(updated)
+    }
+
+    private fun buildTrackLookup(stateSnap: PlayerUiState): Map<String, AudioTrack> =
+        buildMap {
+            stateSnap.tracks.forEach { put(it.id, it) }
+            stateSnap.queueTracks.forEach { putIfAbsent(it.id, it) }
+            unshuffledQueue.forEach { putIfAbsent(it.id, it) }
+            stateSnap.currentTrack?.let { putIfAbsent(it.id, it) }
+        }
+
+    private fun replaceUpcomingInController(ctrl: MediaController, newUpcoming: List<AudioTrack>) {
+        val currentIdx = ctrl.currentMediaItemIndex
+        if (currentIdx < 0 || currentIdx >= ctrl.mediaItemCount) return
+        val startRemove = currentIdx + 1
+        if (startRemove < ctrl.mediaItemCount) {
+            ctrl.removeMediaItems(startRemove, ctrl.mediaItemCount)
+        }
+        if (newUpcoming.isNotEmpty()) {
+            ctrl.addMediaItems(startRemove, newUpcoming.map { buildMediaItem(it) })
+        }
+        syncQueueFromController()
+    }
+
+    private fun reconcileActiveQueueWithCouplings(couplings: Map<String, String>) {
+        val ctrl = controller ?: return
+        val stateSnap = _uiState.value
+        val currentTrack = stateSnap.currentTrack ?: return
+        if (ctrl.mediaItemCount == 0) return
+
+        syncQueueFromController()
+        val refreshed = _uiState.value
+        val currentIdx = refreshed.currentQueueIndex
+        val upcoming = if (currentIdx + 1 < refreshed.queueTracks.size) {
+            refreshed.queueTracks.drop(currentIdx + 1)
+        } else {
+            emptyList()
+        }
+        val reconciledUpcoming = CoupledSongsEngine.buildReconciledUpcoming(
+            currentTrack = currentTrack,
+            upcomingTracks = upcoming,
+            couplings = couplings,
+            allTracksById = buildTrackLookup(refreshed)
+        )
+        replaceUpcomingInController(ctrl, reconciledUpcoming)
     }
 
     // --- Playlists ---
@@ -1349,8 +1499,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         initialPositionMs: Long = 0L
     ) {
         val ctrl = controller
-        val playlist = queue.ifEmpty { listOf(track) }
-        val startIndex = playlist.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val stateSnap = _uiState.value
+        val baseQueue = queue.ifEmpty { listOf(track) }
+        unshuffledQueue = baseQueue
+        val (playlist, startIndex) = CoupledSongsEngine.buildQueue(
+            sourceTracks = baseQueue,
+            startTrack = track,
+            shuffle = stateSnap.shuffleEnabled,
+            couplings = stateSnap.coupledSongs,
+            allTracksById = buildTrackLookup(stateSnap)
+        )
         val safeStartPos = sanitizeInitialPosition(track, initialPositionMs)
 
         _uiState.update {
@@ -1368,8 +1526,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             pendingQueue = null
             val mediaItems = playlist.map { buildMediaItem(it) }
             inertiaJob?.cancel()
+            ctrl.shuffleModeEnabled = false
             ctrl.setMediaItems(mediaItems, startIndex, safeStartPos)
-            ctrl.shuffleModeEnabled = _uiState.value.shuffleEnabled
             applySpeedAndLinkedPitch(_uiState.value.speed)
             ctrl.prepare()
             if (autoPlay) {
@@ -1382,7 +1540,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             syncQueueFromController()
         } else {
             pendingTrack = track
-            pendingQueue = playlist
+            pendingQueue = baseQueue
             pendingPositionMs = safeStartPos
             pendingAutoPlay = autoPlay
         }
@@ -1745,7 +1903,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 ctrl.playbackState != Player.STATE_READY
             state.copy(
                 isPlaying = ctrl.isPlaying,
-                shuffleEnabled = ctrl.shuffleModeEnabled,
                 positionMs = if (keepRestoredPos) state.positionMs else ctrlPos,
                 durationMs = duration
             )

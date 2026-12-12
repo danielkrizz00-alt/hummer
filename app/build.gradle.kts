@@ -13,8 +13,8 @@ android {
         applicationId = "cz.danielkr.hummer"
         minSdk = 31
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.35"
+        versionCode = 6
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -149,6 +149,57 @@ class LibraryPreferences(context: Context) {
         prefs.edit().putString(KEY_PLAYLISTS_JSON, array.toString()).apply()
     }
 
+    fun loadLikedTrackIds(): List<String> {
+        val raw = prefs.getString(KEY_LIKED_TRACK_IDS_JSON, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                val seen = hashSetOf<String>()
+                for (i in 0 until array.length()) {
+                    val id = array.optString(i)
+                    if (id.isNotBlank() && seen.add(id)) add(id)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveLikedTrackIds(trackIds: List<String>) {
+        val array = JSONArray()
+        trackIds.distinct().forEach { array.put(it) }
+        prefs.edit().putString(KEY_LIKED_TRACK_IDS_JSON, array.toString()).apply()
+    }
+
+    fun loadCoupledSongs(): Map<String, String> {
+        val raw = prefs.getString(KEY_COUPLED_SONGS_JSON, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val result = linkedMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val sourceId = keys.next()
+                val nextId = obj.optString(sourceId)
+                if (sourceId.isNotBlank() && nextId.isNotBlank() && sourceId != nextId) {
+                    result[sourceId] = nextId
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveCoupledSongs(couplings: Map<String, String>) {
+        val obj = JSONObject()
+        for ((sourceId, nextId) in couplings) {
+            if (sourceId.isNotBlank() && nextId.isNotBlank() && sourceId != nextId) {
+                obj.put(sourceId, nextId)
+            }
+        }
+        prefs.edit().putString(KEY_COUPLED_SONGS_JSON, obj.toString()).apply()
+    }
+
     fun loadLastPlayed(): LastPlayedState {
         val snapshotJson = prefs.getString(KEY_LAST_TRACK_JSON, null)
         val snapshot = snapshotJson?.let { raw ->
@@ -245,5 +296,7 @@ class LibraryPreferences(context: Context) {
         private const val KEY_LAST_TRACK_URI = "last_played_track_uri"
         private const val KEY_LAST_TRACK_POS_MS = "last_played_position_ms"
         private const val KEY_LAST_TRACK_JSON = "last_played_track_json"
+        private const val KEY_LIKED_TRACK_IDS_JSON = "liked_track_ids_json"
+        private const val KEY_COUPLED_SONGS_JSON = "coupled_songs_json"
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.NewReleases
@@ -66,9 +67,11 @@ fun PlayerHamburgerMenu(
     eqPresetName: String,
     crossfadeDurationSec: Int = 0,
     autoMixEnabled: Boolean = false,
+    coupledCount: Int = 0,
     sleepTimerBadge: String?,
     onOpenLibrary: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenCoupledSongs: () -> Unit = {},
     onToggleLyrics: () -> Unit,
     onToggleVinylPlatter: () -> Unit,
     onOpenEqualizer: () -> Unit,
@@ -148,6 +151,36 @@ fun PlayerHamburgerMenu(
                 onClick = {
                     expanded = false
                     onOpenQueue()
+                }
+            )
+
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "Coupled Songs",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = if (coupledCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailingIcon = if (coupledCount > 0) {
+                    { MenuBadge(text = "$coupledCount", highlighted = true) }
+                } else {
+                    null
+                },
+                onClick = {
+                    expanded = false
+                    onOpenCoupledSongs()
                 }
             )
 

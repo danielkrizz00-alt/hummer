@@ -16,6 +16,8 @@ data class PlayerUiState(
     val scanSubfolders: Boolean = true,
     val tracks: List<AudioTrack> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
+    val likedTrackIds: List<String> = emptyList(),
+    val coupledSongs: Map<String, String> = emptyMap(),
     val sortOption: TrackSortOption = TrackSortOption.TITLE,
     val sortAscending: Boolean = true,
     val searchQuery: String = "",
