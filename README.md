@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![UI](https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?logo=jetpackcompose&logoColor=white)](https://m3.material.io/)
 [![Audio](https://img.shields.io/badge/Audio-Lossless%20FLAC%20%26%20Media3-FF6F00)](https://developer.android.com/media/media3)
-[![Version](https://img.shields.io/badge/Version-1.4.0%20(Expressive%20Flow%20Update)-6750A4)](#changelog)
+[![Version](https://img.shields.io/badge/Version-1.41%20(General%20Fixes%20and%20Improvements)-6750A4)](#changelog)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 *Package ID: `cz.danielkr.hummer`*
@@ -148,6 +148,12 @@
 ---
 
 ## Changelog
+
+### `v1.41` (`versionCode = 7`) — *General Fixes and Improvements*
+- **Full Interactive Lyrics Card on Scroll**: Replaced the compact scroll-down lyrics peek card with Hummer's full interactive `FlacLyricsView`—bringing live word-by-word glow, progressive 3-dot instrumental countdowns, tap-to-seek, and one-tap full-screen expansion directly below the main controls.
+- **Redesigned Landscape Cassette Mode**: Rebuilt the landscape Walkman deck with an anodized obsidian-graphite chassis, corner-screwed cassette shell, dynamic left-to-right coiled tape packs, twin machined 6-tooth hubs, lower guide rollers, optical tape gauge, dual-channel L/R 18-segment LED VU meter, recessed OLED timecode display, quick Like & Lyrics buttons, and a 1-tap `1×` speed reset.
+- **Cleaner Main Player Controls**: Removed the `Switch to vinyl` pill from the portrait player to keep the stage focused (Vinyl Platter remains accessible anytime from the hamburger menu).
+- **General Fixes & Improvements**: Smoother nested scrolling, cleaner visual hierarchy, and refined landscape deck controls.
 
 ### `v1.4.0` (`versionCode = 6`) — *Expressive Flow Update*
 - **Expressive Portrait Player Layout**: Refreshed portrait layout with a clean top bar (no redundant app/haptic header labels), prominent artwork with a live synced lyric teaser underneath, `Switch to vinyl` & `Couple next` pills, morphing Like toggle, live connected audio output indicator, and a peeking Material You **Lyrics** card that scrolls smoothly into the **Vinyl Speed & Pitch Deck**.

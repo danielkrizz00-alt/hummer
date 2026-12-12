@@ -24,6 +24,29 @@ object AppChangelog {
 
     val releases: List<AppReleaseNotes> = listOf(
         AppReleaseNotes(
+            versionCode = 7,
+            versionName = "1.41",
+            headline = "General Fixes and Improvements",
+            entries = listOf(
+                ChangelogEntry(
+                    title = "Full Interactive Lyrics Card on Scroll",
+                    detail = "Scrolling down on the portrait player now displays the full interactive Lyrics view directly—complete with word-by-word glow, progressive pause dots, tap-to-seek, and one-tap full-screen expansion."
+                ),
+                ChangelogEntry(
+                    title = "Redesigned Landscape Cassette Mode",
+                    detail = "Rebuilt the landscape Walkman deck with an anodized brushed-graphite chassis, precision cassette shell screws, dynamic coiled magnetic tape spools, twin guide rollers, optical progress gauge, dual-channel stereo L/R LED VU meter, OLED timecode counter, quick Like & Lyrics buttons, and a one-tap 1× speed reset."
+                ),
+                ChangelogEntry(
+                    title = "Cleaner Main Player Layout",
+                    detail = "Removed the Switch to Vinyl pill from the main portrait player for a more focused stage (Vinyl Platter remains one tap away in the player menu)."
+                ),
+                ChangelogEntry(
+                    title = "General Fixes & Improvements",
+                    detail = "Improved scroll interaction smoothness between the portrait player and embedded lyrics card, tightened layout spacing, and refined landscape transport responsiveness."
+                )
+            )
+        ),
+        AppReleaseNotes(
             versionCode = 6,
             versionName = "1.4.0",
             headline = "Expressive Flow Update",

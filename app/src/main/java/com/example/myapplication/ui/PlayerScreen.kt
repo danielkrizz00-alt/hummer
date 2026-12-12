@@ -38,23 +38,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -419,6 +415,7 @@ fun PlayerScreen(
                     onOpenAlbum = openAlbumInLibrary,
                     onOpenQueue = { showQueueSheet = true },
                     onOpenCoupledSongs = { openCoupledSheetFor(uiState.currentTrack) },
+                    onToggleLikeTrack = onToggleLikeTrack,
                     onOpenEqualizer = { showEqualizerSheet = true },
                     onOpenCrossfade = { showCrossfadeSheet = true },
                     onOpenSleepTimer = { showSleepTimerSheet = true },
@@ -622,59 +619,13 @@ fun PlayerScreen(
 
                                 Spacer(modifier = Modifier.height(12.dp))
 
-                                // Expressive contextual pills above title (Vinyl switch + Coupled Song)
+                                // Expressive Coupled Song pill above title
                                 if (activeTrack != null) {
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.Start,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(999.dp),
-                                            color = if (uiState.showVinylPlatter) {
-                                                MaterialTheme.colorScheme.secondaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            },
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .clickable { onToggleVinylPlatter(!uiState.showVinylPlatter) }
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (uiState.showVinylPlatter) {
-                                                        Icons.Rounded.Album
-                                                    } else {
-                                                        Icons.Rounded.GraphicEq
-                                                    },
-                                                    contentDescription = null,
-                                                    tint = if (uiState.showVinylPlatter) {
-                                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (uiState.showVinylPlatter) "Switch to artwork" else "Switch to vinyl",
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontWeight = FontWeight.SemiBold
-                                                    ),
-                                                    color = if (uiState.showVinylPlatter) {
-                                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    }
-                                                )
-                                            }
-                                        }
-
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
                                             color = if (coupledNextTrack != null) {
@@ -845,12 +796,17 @@ fun PlayerScreen(
                                 }
                             }
 
-                            // Peeking Material 3 Expressive Lyrics Card (scrolls smoothly to reveal lyrics & Speed Deck)
-                            ExpressiveLyricsPeekCard(
+                            // Full interactive FLAC Lyrics view (same lyrics box as swiping down)
+                            FlacLyricsView(
                                 lyrics = uiState.lyrics,
-                                activeIndex = activeLyricIndex,
-                                onExpandFullScreen = { onSetLyricsFullScreen(true) },
-                                onSeekToLine = onSeekTo
+                                positionMs = uiState.positionMs,
+                                isFlacTrack = activeTrack?.isFlac == true,
+                                onSeekToLine = onSeekTo,
+                                showTechnicalDetails = uiState.showTechnicalDetails,
+                                onToggleFullScreen = { onSetLyricsFullScreen(true) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(380.dp)
                             )
 
                             Spacer(modifier = Modifier.height(14.dp))
@@ -1461,97 +1417,6 @@ private fun TransportControls(
                 contentDescription = "Speed & Pitch Deck",
                 modifier = Modifier.size(22.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun ExpressiveLyricsPeekCard(
-    lyrics: TrackLyrics?,
-    activeIndex: Int,
-    onExpandFullScreen: () -> Unit,
-    onSeekToLine: (Long) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onExpandFullScreen)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Lyrics",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f),
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onExpandFullScreen)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInFull,
-                            contentDescription = "Expand lyrics",
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(17.dp)
-                        )
-                    }
-                }
-            }
-
-            val lines = lyrics?.lines.orEmpty()
-            Spacer(modifier = Modifier.height(10.dp))
-            if (lines.isEmpty()) {
-                Text(
-                    text = "No embedded or .lrc lyrics found for this track.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f)
-                )
-            } else {
-                val safeActive = activeIndex.coerceIn(0, lines.lastIndex)
-                val startIdx = (safeActive - 1).coerceAtLeast(0)
-                val endIdx = (startIdx + 5).coerceAtMost(lines.lastIndex)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (idx in startIdx..endIdx) {
-                        val line = lines[idx]
-                        val isCurrent = idx == safeActive && lyrics?.isSynced == true
-                        Text(
-                            text = line.text,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (isCurrent) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.58f)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    val ts = line.timestampMs
-                                    if (ts != null) onSeekToLine(ts) else onExpandFullScreen()
-                                }
-                                .padding(vertical = 2.dp)
-                        )
-                    }
-                }
-            }
         }
     }
 }
