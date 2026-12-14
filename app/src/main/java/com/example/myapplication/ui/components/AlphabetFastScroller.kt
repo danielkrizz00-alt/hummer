@@ -85,17 +85,21 @@ fun AlphabetFastScroller(
     val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
     val bubbleSizeDp = 62.dp
     val bubbleSizePx = with(density) { bubbleSizeDp.toPx() }
+    val bubbleOffsetXPx = with(density) { -42.dp.roundToPx() }
 
-    val listFraction by remember(itemCount) {
-        androidx.compose.runtime.derivedStateOf {
-            (firstVisibleIndexProvider().toFloat() / (itemCount - 1).coerceAtLeast(1).toFloat())
-                .coerceIn(0f, 1f)
+    val maxIndexFloat = (itemCount - 1).coerceAtLeast(1).toFloat()
+
+    // Helper evaluated ONLY in Layout phase (Modifier.offset { ... }) so scrolling the list
+    // causes ZERO recompositions of AlphabetFastScroller!
+    fun computeThumbTopPx(): Float {
+        val usable = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+        val fraction = if (isDragging || showBubbleAfterTap) {
+            dragFraction
+        } else {
+            (firstVisibleIndexProvider().toFloat() / maxIndexFloat).coerceIn(0f, 1f)
         }
+        return (fraction * usable).coerceIn(0f, usable)
     }
-
-    val effectiveFraction = if (isDragging || showBubbleAfterTap) dragFraction else listFraction
-    val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-    val thumbTopPx = (effectiveFraction * usableTrackPx).coerceIn(0f, usableTrackPx)
 
     // Auto-hide the bubble briefly after a tap gesture
     LaunchedEffect(showBubbleAfterTap) {
@@ -106,7 +110,8 @@ fun AlphabetFastScroller(
     }
 
     fun jumpToY(yPx: Float, isTap: Boolean = false) {
-        val rawFraction = ((yPx - thumbHeightPx / 2f) / usableTrackPx).coerceIn(0f, 1f)
+        val usable = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
+        val rawFraction = ((yPx - thumbHeightPx / 2f) / usable).coerceIn(0f, 1f)
         dragFraction = rawFraction
         val targetIndex = (rawFraction * (itemCount - 1)).roundToInt().coerceIn(0, itemCount - 1)
         val letter = letterForIndex(targetIndex)
@@ -139,8 +144,6 @@ fun AlphabetFastScroller(
     )
 
     val bubbleVisible = (isDragging || showBubbleAfterTap) && activeLetter.isNotEmpty()
-    val bubbleTopPx = (thumbTopPx + (thumbHeightPx - bubbleSizePx) / 2f)
-        .coerceIn(0f, (trackHeightPx - bubbleSizePx).coerceAtLeast(0f))
 
     Box(
         modifier = modifier
@@ -166,10 +169,10 @@ fun AlphabetFastScroller(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset {
-                    IntOffset(
-                        x = -with(density) { 42.dp.roundToPx() },
-                        y = bubbleTopPx.roundToInt()
-                    )
+                    val thumbTop = computeThumbTopPx()
+                    val bubbleTop = (thumbTop + (thumbHeightPx - bubbleSizePx) / 2f)
+                        .coerceIn(0f, (trackHeightPx - bubbleSizePx).coerceAtLeast(0f))
+                    IntOffset(x = bubbleOffsetXPx, y = bubbleTop.roundToInt())
                 }
         ) {
             Surface(
@@ -238,11 +241,11 @@ fun AlphabetFastScroller(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f))
             )
 
-            // Draggable slider thumb
+            // Draggable slider thumb (reads scroll index only in Layout phase)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset { IntOffset(x = 0, y = thumbTopPx.roundToInt()) }
+                    .offset { IntOffset(x = 0, y = computeThumbTopPx().roundToInt()) }
                     .padding(end = 1.dp)
                     .width(thumbWidth)
                     .height(thumbHeightDp)

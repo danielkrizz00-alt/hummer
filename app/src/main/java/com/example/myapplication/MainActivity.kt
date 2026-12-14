@@ -3,13 +3,16 @@ package com.example.myapplication
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -17,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -31,11 +35,23 @@ import com.example.myapplication.ui.PlayerScreen
 import com.example.myapplication.ui.PlayerViewModel
 import com.example.myapplication.ui.components.ChangelogDialog
 import com.example.myapplication.ui.components.DeviceCompatibilityDialog
+import com.example.myapplication.ui.components.MinimalistVolumeOverlay
+import com.example.myapplication.ui.components.VolumeHudState
 import com.example.myapplication.ui.theme.MyApplicationTheme
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
+    private val audioManager: AudioManager by lazy {
+        getSystemService(AUDIO_SERVICE) as AudioManager
+    }
+    private val volumeHudState = mutableStateOf(VolumeHudState())
+    private var volumeNonceCounter = 0L
+    private var lastNonZeroVolume = 5
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        syncVolumeState(triggerHud = false)
         enableEdgeToEdge()
 
         setContent {
@@ -49,6 +65,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = backgroundColor
                 ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     val context = LocalContext.current
                     val lifecycleOwner = LocalLifecycleOwner.current
                     val viewModel: PlayerViewModel = viewModel()
@@ -69,8 +86,6 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                    val audioPulse by viewModel.audioPulse.collectAsStateWithLifecycle()
-                    val toneMetrics by viewModel.toneMetrics.collectAsStateWithLifecycle()
                     val eqState by viewModel.eqState.collectAsStateWithLifecycle()
                     val transitionStatus by viewModel.transitionStatus.collectAsStateWithLifecycle()
                     val hapticSettings by viewModel.hapticSettings.collectAsStateWithLifecycle()
@@ -146,8 +161,8 @@ class MainActivity : ComponentActivity() {
                     } else {
                         PlayerScreen(
                             uiState = uiState,
-                            audioPulse = audioPulse,
-                            toneMetrics = toneMetrics,
+                            audioPulseFlow = viewModel.audioPulse,
+                            toneMetricsFlow = viewModel.toneMetrics,
                             eqState = eqState,
                             transitionStatus = transitionStatus,
                             hapticSettings = hapticSettings,
@@ -256,8 +271,109 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+
+                    // Minimalist in-app volume HUD overriding Android's system volume panel
+                    MinimalistVolumeOverlay(
+                        state = volumeHudState.value,
+                        onSetVolumeFraction = ::setMediaVolumeFraction,
+                        onToggleMute = ::toggleMediaMute
+                    )
+                    }
                 }
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                handleHardwareVolumeKey(keyCode)
+                true
+            }
+            else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> true
+            else -> super.onKeyUp(keyCode, event)
+        }
+    }
+
+    private fun handleHardwareVolumeKey(keyCode: Int) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_RAISE,
+                    0
+                )
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_LOWER,
+                    0
+                )
+            }
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                toggleMediaMute()
+                return
+            }
+        }
+        syncVolumeState(triggerHud = true)
+    }
+
+    private fun setMediaVolumeFraction(fraction: Float) {
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val target = (fraction.coerceIn(0f, 1f) * maxVol).roundToInt().coerceIn(0, maxVol)
+        if (target > 0 && audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+        }
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        syncVolumeState(triggerHud = true)
+    }
+
+    private fun toggleMediaMute() {
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val currentlyMuted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC) || current == 0
+        if (currentlyMuted) {
+            if (audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+            }
+            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                audioManager.setStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    lastNonZeroVolume.coerceIn(1, maxVol),
+                    0
+                )
+            }
+        } else {
+            lastNonZeroVolume = current.coerceIn(1, maxVol)
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        }
+        syncVolumeState(triggerHud = true)
+    }
+
+    private fun syncVolumeState(triggerHud: Boolean) {
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxVol)
+        val muted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC) || current == 0
+        if (current > 0) {
+            lastNonZeroVolume = current
+        }
+        val nextNonce = if (triggerHud) ++volumeNonceCounter else volumeHudState.value.triggerNonce
+        volumeHudState.value = VolumeHudState(
+            currentVolume = current,
+            maxVolume = maxVol,
+            isMuted = muted,
+            triggerNonce = nextNonce
+        )
     }
 }

@@ -86,7 +86,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -120,15 +122,19 @@ import com.example.myapplication.ui.components.VinylSpeedDeck
 import com.example.myapplication.ui.components.WalkmanLandscapePlayer
 import com.example.myapplication.ui.components.WavyPlaybackBar
 import com.example.myapplication.ui.components.formatSleepCountdown
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.myapplication.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
 fun PlayerScreen(
     uiState: PlayerUiState,
-    audioPulse: Float,
-    toneMetrics: AudioToneMetrics,
+    audioPulse: Float = 0f,
+    toneMetrics: AudioToneMetrics = AudioToneMetrics(),
+    audioPulseFlow: StateFlow<Float>? = null,
+    toneMetricsFlow: StateFlow<AudioToneMetrics>? = null,
     eqState: EqState = EqState(),
     transitionStatus: TransitionStatus = TransitionStatus(),
     hapticSettings: HapticSettings,
@@ -250,22 +256,28 @@ fun PlayerScreen(
         else -> null
     }
 
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Use the 3-zone Hummer PC UI on tablets and large unfolded screens, while keeping
+    // the Walkman Cassette Deck for phones rotated into landscape (windowHeight < 500.dp).
+    val density = LocalDensity.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    val windowWidthDp = with(density) { windowSize.width.toDp() }
+    val windowHeightDp = with(density) { windowSize.height.toDp() }
+    val isTabletLayout = windowWidthDp >= 780.dp && windowHeightDp >= 500.dp
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Use the 3-zone Hummer PC UI on tablets and large unfolded screens, while keeping
-        // the Walkman Cassette Deck for phones rotated into landscape (maxHeight < 500.dp).
-        val isTabletLayout = maxWidth >= 780.dp && maxHeight >= 500.dp
-
         if (isTabletLayout) {
+            val livePulse = audioPulseFlow?.collectAsStateWithLifecycle()?.value ?: audioPulse
+            val liveTone = toneMetricsFlow?.collectAsStateWithLifecycle()?.value ?: toneMetrics
             TabletPlayerScreen(
                 uiState = uiState,
-                audioPulse = audioPulse,
-                toneMetrics = toneMetrics,
+                audioPulse = livePulse,
+                toneMetrics = liveTone,
                 eqState = eqState,
                 transitionStatus = transitionStatus,
                 effectiveHapticMode = effectiveHapticMode,
@@ -390,10 +402,12 @@ fun PlayerScreen(
                     onOpenCoupledSongs = openCoupledSheetFor
                 )
             } else if (isLandscape) {
+                val livePulse = audioPulseFlow?.collectAsStateWithLifecycle()?.value ?: audioPulse
+                val liveTone = toneMetricsFlow?.collectAsStateWithLifecycle()?.value ?: toneMetrics
                 WalkmanLandscapePlayer(
                     uiState = uiState,
-                    audioPulse = audioPulse,
-                    toneMetrics = toneMetrics,
+                    audioPulse = livePulse,
+                    toneMetrics = liveTone,
                     eqState = eqState,
                     effectiveHapticMode = effectiveHapticMode,
                     sleepTimerBadge = sleepTimerBadge,
@@ -426,6 +440,7 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
+                val livePulse = audioPulseFlow?.collectAsStateWithLifecycle()?.value ?: audioPulse
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
@@ -552,7 +567,7 @@ fun PlayerScreen(
                                                     betterVisualsEnabled = uiState.betterVisualsEnabled,
                                                     isPlaying = uiState.isPlaying,
                                                     speed = uiState.speed,
-                                                    audioPulse = audioPulse,
+                                                    audioPulse = livePulse,
                                                     artwork = uiState.artwork,
                                                     hasTrack = activeTrack != null,
                                                     onScrubStart = onPlatterScrubStart,
@@ -574,7 +589,7 @@ fun PlayerScreen(
                                                     artwork = uiState.artwork,
                                                     title = activeTrack?.title ?: "No Track Selected",
                                                     isPlaying = uiState.isPlaying,
-                                                    audioPulse = audioPulse,
+                                                    audioPulse = livePulse,
                                                     onSwipeNext = onNext,
                                                     onSwipePrevious = onPrevious,
                                                     onSwipeToggleLyrics = { dir ->
@@ -697,7 +712,7 @@ fun PlayerScreen(
                                     durationMs = uiState.durationMs,
                                     isPlaying = uiState.isPlaying,
                                     speed = uiState.speed,
-                                    audioPulse = audioPulse,
+                                    audioPulse = livePulse,
                                     enabled = activeTrack != null && uiState.durationMs > 0L,
                                     onSeekTo = onSeekTo
                                 )
@@ -835,6 +850,7 @@ fun PlayerScreen(
             enter = slideInVertically(tween(260)) { it / 6 } + fadeIn(tween(220)),
             exit = slideOutVertically(tween(220)) { it / 6 } + fadeOut(tween(180))
         ) {
+            val fullScreenPulse = audioPulseFlow?.collectAsStateWithLifecycle()?.value ?: audioPulse
             FullScreenLyricsOverlay(
                 track = uiState.currentTrack,
                 lyrics = uiState.lyrics,
@@ -842,7 +858,7 @@ fun PlayerScreen(
                 durationMs = uiState.durationMs,
                 isPlaying = uiState.isPlaying,
                 speed = uiState.speed,
-                audioPulse = audioPulse,
+                audioPulse = fullScreenPulse,
                 showTechnicalDetails = uiState.showTechnicalDetails,
                 onSeekTo = onSeekTo,
                 onPrevious = onPrevious,

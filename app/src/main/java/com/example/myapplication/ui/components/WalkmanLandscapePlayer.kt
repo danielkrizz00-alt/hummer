@@ -669,7 +669,8 @@ private fun RedesignedCassetteShell(
     val latestSpeed by rememberUpdatedState(speed)
 
     var reelRotation by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

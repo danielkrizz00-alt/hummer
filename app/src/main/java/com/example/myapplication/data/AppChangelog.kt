@@ -24,6 +24,25 @@ object AppChangelog {
 
     val releases: List<AppReleaseNotes> = listOf(
         AppReleaseNotes(
+            versionCode = 8,
+            versionName = "1.42",
+            headline = "Performance & Polish Update",
+            entries = listOf(
+                ChangelogEntry(
+                    title = "Low-End Hardware & Library Speed Overhaul",
+                    detail = "Dramatically faster scrolling and lower memory use in Library views: bounded thumbnail decoding with disk caching, shared album artwork reuse, fast RGB_565 artwork-only FLAC extraction, pre-compiled & cached artist parsing, lazy tab grouping, flattened list rows with deferred track menus, Compose slot recycling, and a zero-recomposition A–Z fast scroller."
+                ),
+                ChangelogEntry(
+                    title = "Smoother Playback & Lower Background Overhead",
+                    detail = "Isolated real-time 60Hz audio/DSP telemetry so Library browsing never recomposes while music plays, paused waveform and cassette reel animations now idle at 0 CPU, and release builds ship R8-optimized for snappy startup and scrolling on budget devices."
+                ),
+                ChangelogEntry(
+                    title = "Minimalist In-App Volume Bar",
+                    detail = "Pressing your hardware volume keys while Hummer is open now overrides Android's bulky system volume panel with a sleek floating top pill supporting tap/drag fine adjustment and one-tap mute."
+                )
+            )
+        ),
+        AppReleaseNotes(
             versionCode = 7,
             versionName = "1.41",
             headline = "General Fixes and Improvements",

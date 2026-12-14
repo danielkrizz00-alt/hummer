@@ -1456,7 +1456,8 @@ private fun TabletCassetteDeckCard(
     val latestPlaying by rememberUpdatedState(isPlaying)
     val latestSpeed by rememberUpdatedState(playbackSpeed)
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->

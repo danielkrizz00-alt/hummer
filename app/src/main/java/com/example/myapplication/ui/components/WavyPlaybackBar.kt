@@ -81,9 +81,10 @@ fun WavyPlaybackBar(
     val latestIsPlaying by rememberUpdatedState(isPlaying)
     val latestSpeed by rememberUpdatedState(speed)
 
-    // Continuous smooth wave phase driven by frame clock so speed changes never stutter
+    // Continuous smooth wave phase driven by frame clock ONLY while actively playing
     var wavePhase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
@@ -95,6 +96,7 @@ fun WavyPlaybackBar(
             }
         }
     }
+    val wavePath = remember { Path() }
 
     val targetWaveAmp = when {
         !enabled -> 0f
@@ -216,27 +218,28 @@ fun WavyPlaybackBar(
                     } else {
                         val wavelengthPx = 28.dp.toPx()
                         val twoPiOverLambda = (2.0 * PI / wavelengthPx).toFloat()
-                        val path = Path()
-                        val stepPx = 3.5f
+                        val taperWidthPx = 14.dp.toPx()
+                        wavePath.rewind()
+                        val stepPx = 4f
                         var x = startX
                         var first = true
                         while (x <= activeEnd) {
                             // Smooth taper near the start & thumb so endpoints connect cleanly
-                            val distFromStart = (x - startX) / 14.dp.toPx()
-                            val distFromEnd = (activeEnd - x) / 14.dp.toPx()
+                            val distFromStart = (x - startX) / taperWidthPx
+                            val distFromEnd = (activeEnd - x) / taperWidthPx
                             val taper = minOf(1f, distFromStart.coerceAtLeast(0f), distFromEnd.coerceAtLeast(0f))
                             val y = centerY + sin((x - startX) * twoPiOverLambda - wavePhase) * ampPx * taper
                             if (first) {
-                                path.moveTo(x, y)
+                                wavePath.moveTo(x, y)
                                 first = false
                             } else {
-                                path.lineTo(x, y)
+                                wavePath.lineTo(x, y)
                             }
                             x += stepPx
                         }
-                        path.lineTo(activeEnd, centerY)
+                        wavePath.lineTo(activeEnd, centerY)
                         drawPath(
-                            path = path,
+                            path = wavePath,
                             color = activeColor,
                             style = Stroke(
                                 width = trackStroke,

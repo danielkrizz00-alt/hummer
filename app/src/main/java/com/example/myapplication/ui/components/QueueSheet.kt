@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,6 +125,7 @@ fun QueueSheet(
                     )
                 }
             } else {
+                val context = LocalContext.current
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -133,7 +135,8 @@ fun QueueSheet(
                 ) {
                     itemsIndexed(
                         items = queueTracks,
-                        key = { idx, track -> "${idx}_${track.id}" }
+                        key = { idx, track -> "${idx}_${track.id}" },
+                        contentType = { _, _ -> "queue_row" }
                     ) { index, track ->
                         val isCurrent = index == currentIndex
                         Surface(
@@ -155,8 +158,8 @@ fun QueueSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TrackArtworkThumbnail(
-                                    cacheKey = "track:${track.uriString}",
-                                    candidateTracks = listOf(track),
+                                    track = track,
+                                    context = context,
                                     fallbackIcon = if (isCurrent) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
                                     contentDescription = null,
                                     shape = RoundedCornerShape(10.dp),

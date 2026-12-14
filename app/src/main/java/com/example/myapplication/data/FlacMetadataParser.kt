@@ -107,6 +107,92 @@ object FlacMetadataParser {
         }
     }
 
+    /**
+     * Ultra-fast artwork-only FLAC extractor for Library thumbnails.
+     * Skips ContentResolver file-size queries, STREAMINFO, and VORBIS_COMMENT blocks (including lyrics)
+     * and returns immediately once the embedded Front Cover PICTURE block is decoded in RGB_565.
+     */
+    fun extractArtworkOnly(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        maxArtworkPx: Int = 180
+    ): Bitmap? {
+        return try {
+            contentResolver.openInputStream(uri)?.use { raw ->
+                extractArtworkFromStream(
+                    input = BufferedInputStream(raw, 16 * 1024),
+                    maxArtworkPx = maxArtworkPx
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractArtworkFromStream(input: InputStream, maxArtworkPx: Int): Bitmap? {
+        val header = ByteArray(4)
+        if (!readFully(input, header)) return null
+
+        // Skip optional ID3v2 tag prepended before fLaC marker
+        if (header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte()) {
+            val restOfId3Header = ByteArray(6)
+            if (!readFully(input, restOfId3Header)) return null
+            val flags = restOfId3Header[1].toInt() and 0xFF
+            val hasFooter = (flags and 0x10) != 0
+            val synchSafeSize =
+                ((restOfId3Header[2].toInt() and 0x7F) shl 21) or
+                    ((restOfId3Header[3].toInt() and 0x7F) shl 14) or
+                    ((restOfId3Header[4].toInt() and 0x7F) shl 7) or
+                    (restOfId3Header[5].toInt() and 0x7F)
+            val totalSkip = synchSafeSize.toLong() + if (hasFooter) 10L else 0L
+            if (!skipFully(input, totalSkip)) return null
+            if (!readFully(input, header)) return null
+        }
+
+        if (header[0] != 'f'.code.toByte() ||
+            header[1] != 'L'.code.toByte() ||
+            header[2] != 'a'.code.toByte() ||
+            header[3] != 'C'.code.toByte()
+        ) {
+            return null
+        }
+
+        var fallbackArtworkBytes: ByteArray? = null
+        val blockHeader = ByteArray(4)
+        while (true) {
+            if (!readFully(input, blockHeader)) break
+            val isLast = (blockHeader[0].toInt() and 0x80) != 0
+            val blockType = blockHeader[0].toInt() and 0x7F
+            val blockLength =
+                ((blockHeader[1].toInt() and 0xFF) shl 16) or
+                    ((blockHeader[2].toInt() and 0xFF) shl 8) or
+                    (blockHeader[3].toInt() and 0xFF)
+
+            if (blockType == 127) break
+
+            if (blockType == BLOCK_TYPE_PICTURE && blockLength in 32..MAX_PICTURE_BLOCK_BYTES) {
+                val data = ByteArray(blockLength)
+                if (readFully(input, data)) {
+                    val parsedPic = parsePictureBlock(data)
+                    if (parsedPic != null) {
+                        if (parsedPic.first == 3) {
+                            // Front Cover found — stop reading stream immediately!
+                            return decodeSampledBitmap(parsedPic.second, maxArtworkPx, preferRgb565 = true)
+                        } else if (fallbackArtworkBytes == null) {
+                            fallbackArtworkBytes = parsedPic.second
+                        }
+                    }
+                }
+            } else {
+                if (!skipFully(input, blockLength.toLong())) break
+            }
+
+            if (isLast) break
+        }
+
+        return fallbackArtworkBytes?.let { decodeSampledBitmap(it, maxArtworkPx, preferRgb565 = true) }
+    }
+
     private fun queryFileSizeBytes(contentResolver: ContentResolver, uri: Uri): Long? {
         try {
             contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -950,16 +1036,26 @@ object FlacMetadataParser {
         return result
     }
 
-    private fun decodeSampledBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+    private fun decodeSampledBitmap(
+        bytes: ByteArray,
+        maxDimPx: Int,
+        preferRgb565: Boolean = false
+    ): Bitmap? {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sampleSize = 1
             val longest = max(bounds.outWidth, bounds.outHeight)
-            while (longest / sampleSize > maxDimPx * 2) {
+            if (longest <= 0) return null
+            while (longest / (sampleSize * 2) >= maxDimPx) {
                 sampleSize *= 2
             }
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                if (preferRgb565) {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+            }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
         } catch (_: OutOfMemoryError) {
             null

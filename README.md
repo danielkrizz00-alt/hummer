@@ -7,7 +7,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%2012%2B%20(API%2031%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![UI](https://img.shields.io/badge/UI-Material%203%20Expressive-4285F4?logo=jetpackcompose&logoColor=white)](https://m3.material.io/)
 [![Audio](https://img.shields.io/badge/Audio-Lossless%20FLAC%20%26%20Media3-FF6F00)](https://developer.android.com/media/media3)
-[![Version](https://img.shields.io/badge/Version-1.41%20(General%20Fixes%20and%20Improvements)-6750A4)](#changelog)
+[![Version](https://img.shields.io/badge/Version-1.42%20(Performance%20%26%20Polish%20Update)-6750A4)](#changelog)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 *Package ID: `cz.danielkr.hummer`*
@@ -148,6 +148,11 @@
 ---
 
 ## Changelog
+
+### `v1.42` (`versionCode = 8`) — *Performance & Polish Update*
+- **Low-End Hardware & Library Speed Overhaul**: Re-engineered the Library pipeline for smooth scrolling on budget devices—bounded 2-worker thumbnail decode queue with in-flight deduplication and a persistent disk thumbnail cache, shared album-level thumbnail reuse, fast `RGB_565` artwork-only FLAC parsing, pre-compiled and memoized artist collaboration parsing, lazy per-tab album/artist grouping, flattened list cards with deferred track menus, Compose `contentType` slot reuse across every list and sheet, and a layout-phase zero-recomposition A–Z fast scroller.
+- **Smoother Playback & Lower Background Overhead**: Isolated high-frequency (`40–80 Hz`) audio/haptic DSP flows strictly inside active player views so browsing the Library never recomposes during playback, stopped wavy scrubber & cassette reel frame loops when paused, reused native `Path` buffers, and switched release APKs to R8-optimized non-debuggable builds.
+- **Minimalist In-App Volume Bar**: Overrides Android's default system volume panel while Hummer is active with a sleek floating top pill triggered by hardware volume keys, supporting tap/drag fine volume adjustments and tap-to-mute.
 
 ### `v1.41` (`versionCode = 7`) — *General Fixes and Improvements*
 - **Full Interactive Lyrics Card on Scroll**: Replaced the compact scroll-down lyrics peek card with Hummer's full interactive `FlacLyricsView`—bringing live word-by-word glow, progressive 3-dot instrumental countdowns, tap-to-seek, and one-tap full-screen expansion directly below the main controls.

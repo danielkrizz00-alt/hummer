@@ -13,14 +13,15 @@ android {
         applicationId = "cz.danielkr.hummer"
         minSdk = 31
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.41"
+        versionCode = 8
+        versionName = "1.42"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")

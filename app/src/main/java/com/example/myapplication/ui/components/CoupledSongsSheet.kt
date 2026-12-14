@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -170,8 +171,7 @@ fun CoupledSongsSheet(
                         Spacer(modifier = Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TrackArtworkThumbnail(
-                                cacheKey = "track:${source.uriString}",
-                                candidateTracks = listOf(source),
+                                track = source,
                                 fallbackIcon = Icons.Rounded.MusicNote,
                                 contentDescription = null,
                                 shape = RoundedCornerShape(10.dp),
@@ -304,6 +304,7 @@ fun CoupledSongsSheet(
                         )
                     }
                 } else {
+                    val context = LocalContext.current
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -311,7 +312,11 @@ fun CoupledSongsSheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)
                     ) {
-                        items(candidates, key = { it.id }) { candidate ->
+                        items(
+                            items = candidates,
+                            key = { it.id },
+                            contentType = { "candidate_row" }
+                        ) { candidate ->
                             val isSelected = currentNextId == candidate.id
                             val wouldLoop = !isSelected && CoupledSongsEngine.wouldCreateLoop(
                                 sourceTrackId = source.id,
@@ -343,8 +348,8 @@ fun CoupledSongsSheet(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     TrackArtworkThumbnail(
-                                        cacheKey = "track:${candidate.uriString}",
-                                        candidateTracks = listOf(candidate),
+                                        track = candidate,
+                                        context = context,
                                         fallbackIcon = Icons.Rounded.MusicNote,
                                         contentDescription = null,
                                         shape = RoundedCornerShape(9.dp),
@@ -448,7 +453,11 @@ fun CoupledSongsSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)
                     ) {
-                        items(resolvedPairs, key = { (src, _) -> src.id }) { (src, next) ->
+                        items(
+                            items = resolvedPairs,
+                            key = { (src, _) -> src.id },
+                            contentType = { "coupled_pair" }
+                        ) { (src, next) ->
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,

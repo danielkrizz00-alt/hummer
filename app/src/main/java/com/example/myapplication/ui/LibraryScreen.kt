@@ -1,6 +1,8 @@
 package com.example.myapplication.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -163,6 +165,16 @@ private data class ArtistGroup(
  * Songs, Albums, Artists (with Solo vs Collaboration differentiation), and Playlists,
  * plus folder controls, queue actions, deep-link routing, and mini-player bar.
  */
+private val TrackRowShape = RoundedCornerShape(16.dp)
+private val TrackThumbShape = RoundedCornerShape(10.dp)
+private val BadgeCollabShape = RoundedCornerShape(7.dp)
+private val BadgeFlacShape = RoundedCornerShape(8.dp)
+private val AlbumCardShape = RoundedCornerShape(22.dp)
+private val AlbumArtShape = RoundedCornerShape(16.dp)
+private val ArtistCardShape = RoundedCornerShape(20.dp)
+private val ArtistTagShape = RoundedCornerShape(6.dp)
+private val PlaylistCardShape = RoundedCornerShape(18.dp)
+
 @Composable
 fun LibraryScreen(
     tracks: List<AudioTrack>,
@@ -245,6 +257,8 @@ fun LibraryScreen(
     var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
     var playlistForAddingTracks by remember { mutableStateOf<Playlist?>(null) }
 
+    val context = LocalContext.current
+
     val likedSet = remember(likedTrackIds) { likedTrackIds.toSet() }
     val tracksById = remember(tracks) { tracks.associateBy { it.id } }
     val likedTracks = remember(likedTrackIds, tracksById) {
@@ -257,58 +271,75 @@ fun LibraryScreen(
         TrackSorting.filterByQuery(afterLiked, searchQuery)
     }
 
-    val albumGroups = remember(filteredTracks) {
-        filteredTracks
-            .groupBy { it.album.ifBlank { "Unknown Album" } }
-            .map { (albumName, albumTracks) ->
-                val orderedTracks = TrackSorting.sortAlbumTracks(albumTracks)
-                val primaryArtist = orderedTracks.groupingBy { ArtistParser.extract(it.artist).primaryArtist }
-                    .eachCount()
-                    .maxByOrNull { it.value }?.key ?: "Unknown Artist"
-                AlbumGroup(
-                    name = albumName,
-                    artist = primaryArtist,
-                    tracks = orderedTracks,
-                    hasFlac = orderedTracks.any { it.isFlac }
-                )
-            }
-            .sortedBy { it.name.lowercase() }
+    // Lazily group Albums & Artists only when those tabs (or deep-link details) are active so
+    // opening the Library or typing in Search on the Songs tab does zero extra grouping work.
+    val needAlbumGroups = selectedTab == LibraryTab.ALBUMS || openedAlbumName != null
+    val albumGroups = remember(filteredTracks, needAlbumGroups) {
+        if (!needAlbumGroups) {
+            emptyList()
+        } else {
+            filteredTracks
+                .groupBy { it.album.ifBlank { "Unknown Album" } }
+                .map { (albumName, albumTracks) ->
+                    val orderedTracks = TrackSorting.sortAlbumTracks(albumTracks)
+                    val primaryArtist = orderedTracks.groupingBy { ArtistParser.extract(it.artist).primaryArtist }
+                        .eachCount()
+                        .maxByOrNull { it.value }?.key ?: "Unknown Artist"
+                    AlbumGroup(
+                        name = albumName,
+                        artist = primaryArtist,
+                        tracks = orderedTracks,
+                        hasFlac = orderedTracks.any { it.isFlac }
+                    )
+                }
+                .sortedBy { it.name.lowercase() }
+        }
     }
 
     // Parse collaborations so each individual artist gets credited under their canonical name
     // instead of creating brand-new duplicate "Artist A feat. Artist B" entries.
-    val allArtistGroups = remember(filteredTracks) {
-        val canonicalNames = linkedMapOf<String, String>()
-        val soloMap = linkedMapOf<String, MutableList<AudioTrack>>()
-        val collabMap = linkedMapOf<String, MutableList<AudioTrack>>()
+    val needArtistGroups = selectedTab == LibraryTab.ARTISTS || openedArtistName != null
+    val allArtistGroups = remember(filteredTracks, needArtistGroups) {
+        if (!needArtistGroups) {
+            emptyList()
+        } else {
+            val canonicalNames = linkedMapOf<String, String>()
+            val soloMap = linkedMapOf<String, MutableList<AudioTrack>>()
+            val collabMap = linkedMapOf<String, MutableList<AudioTrack>>()
 
-        for (track in filteredTracks) {
-            val parsed = ArtistParser.extract(track.artist)
-            for (artistName in parsed.allArtists) {
-                val key = artistName.lowercase()
-                canonicalNames.putIfAbsent(key, artistName)
-                if (parsed.isCollaboration) {
-                    collabMap.getOrPut(key) { mutableListOf() }.add(track)
-                } else {
-                    soloMap.getOrPut(key) { mutableListOf() }.add(track)
+            for (i in filteredTracks.indices) {
+                val track = filteredTracks[i]
+                val parsed = ArtistParser.extract(track.artist)
+                for (j in parsed.allArtists.indices) {
+                    val artistName = parsed.allArtists[j]
+                    val key = artistName.lowercase()
+                    canonicalNames.putIfAbsent(key, artistName)
+                    if (parsed.isCollaboration) {
+                        collabMap.getOrPut(key) { mutableListOf() }.add(track)
+                    } else {
+                        soloMap.getOrPut(key) { mutableListOf() }.add(track)
+                    }
                 }
             }
-        }
 
-        canonicalNames.map { (key, displayName) ->
-            val solo = soloMap[key]?.distinctBy { it.id }.orEmpty()
-            val collab = collabMap[key]?.distinctBy { it.id }.orEmpty()
-            val combined = (solo + collab).distinctBy { it.id }
-            ArtistGroup(
-                name = displayName,
-                albumCount = combined.map { it.album.ifBlank { "Unknown Album" } }.distinct().size,
-                soloTracks = solo,
-                collabTracks = collab,
-                tracks = combined,
-                hasFlac = combined.any { it.isFlac }
-            )
-        }.sortedBy { it.name.lowercase() }
+            canonicalNames.map { (key, displayName) ->
+                val solo = soloMap[key]?.distinctBy { it.id }.orEmpty()
+                val collab = collabMap[key]?.distinctBy { it.id }.orEmpty()
+                val combined = (solo + collab).distinctBy { it.id }
+                ArtistGroup(
+                    name = displayName,
+                    albumCount = combined.map { it.album.ifBlank { "Unknown Album" } }.distinct().size,
+                    soloTracks = solo,
+                    collabTracks = collab,
+                    tracks = combined,
+                    hasFlac = combined.any { it.isFlac }
+                )
+            }.sortedBy { it.name.lowercase() }
+        }
     }
+
+    val soloArtistCount = remember(allArtistGroups) { allArtistGroups.count { it.soloTracks.isNotEmpty() } }
+    val collabArtistCount = remember(allArtistGroups) { allArtistGroups.count { it.collabTracks.isNotEmpty() } }
 
     val visibleArtistGroups = remember(allArtistGroups, artistFilter) {
         when (artistFilter) {
@@ -399,6 +430,7 @@ fun LibraryScreen(
                 LibraryMiniPlayerBar(
                     track = currentTrack,
                     isPlaying = isPlaying,
+                    context = context,
                     onPlayPause = onPlayPause,
                     onOpenQueue = onOpenQueue,
                     onOpenPlayer = onBack
@@ -802,12 +834,17 @@ fun LibraryScreen(
                                             bottom = 12.dp
                                         )
                                     ) {
-                                        items(filteredTracks, key = { it.id }) { track ->
+                                        items(
+                                            items = filteredTracks,
+                                            key = { it.id },
+                                            contentType = { "song_row" }
+                                        ) { track ->
                                             LibraryTrackRow(
                                                 track = track,
                                                 isCurrent = track.id == currentTrack?.id,
                                                 isLiked = track.id in likedSet,
                                                 isCoupled = track.id in coupledSongs,
+                                                context = context,
                                                 onClick = {
                                                     onSelectTrack(track, filteredTracks)
                                                     closeLibraryAfterPlay()
@@ -859,6 +896,7 @@ fun LibraryScreen(
                                 currentTrackId = currentTrack?.id,
                                 likedTrackIds = likedSet,
                                 coupledSongs = coupledSongs,
+                                context = context,
                                 isCircularArt = false,
                                 onBack = { openedAlbumName = null },
                                 onPlayAll = {
@@ -908,9 +946,14 @@ fun LibraryScreen(
                                     ),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    items(albumGroups, key = { it.name }) { album ->
+                                    items(
+                                        items = albumGroups,
+                                        key = { it.name },
+                                        contentType = { "album_card" }
+                                    ) { album ->
                                         AlbumGridCard(
                                             album = album,
+                                            context = context,
                                             onClick = { openedAlbumName = album.name }
                                         )
                                     }
@@ -940,6 +983,7 @@ fun LibraryScreen(
                                 currentTrackId = currentTrack?.id,
                                 likedTrackIds = likedSet,
                                 coupledSongs = coupledSongs,
+                                context = context,
                                 onBack = { openedArtistName = null },
                                 onPlayAll = {
                                     if (openedArtist.tracks.isNotEmpty()) {
@@ -977,8 +1021,8 @@ fun LibraryScreen(
                                     ArtistFilter.entries.forEach { filter ->
                                         val count = when (filter) {
                                             ArtistFilter.ALL -> allArtistGroups.size
-                                            ArtistFilter.SOLO -> allArtistGroups.count { it.soloTracks.isNotEmpty() }
-                                            ArtistFilter.COLLABS -> allArtistGroups.count { it.collabTracks.isNotEmpty() }
+                                            ArtistFilter.SOLO -> soloArtistCount
+                                            ArtistFilter.COLLABS -> collabArtistCount
                                         }
                                         FilterChip(
                                             selected = artistFilter == filter,
@@ -1038,9 +1082,14 @@ fun LibraryScreen(
                                             ),
                                             modifier = Modifier.fillMaxSize()
                                         ) {
-                                            items(visibleArtistGroups, key = { it.name }) { artist ->
+                                            items(
+                                                items = visibleArtistGroups,
+                                                key = { it.name },
+                                                contentType = { "artist_card" }
+                                            ) { artist ->
                                                 ArtistListCard(
                                                     artist = artist,
+                                                    context = context,
                                                     onClick = { openedArtistName = artist.name },
                                                     onShuffle = {
                                                         onShufflePlay(artist.tracks)
@@ -1079,6 +1128,7 @@ fun LibraryScreen(
                                 currentTrackId = currentTrack?.id,
                                 likedTrackIds = likedSet,
                                 coupledSongs = coupledSongs,
+                                context = context,
                                 isCircularArt = false,
                                 showTrackNumbers = false,
                                 onBack = { openedLikedSongs = false },
@@ -1114,6 +1164,7 @@ fun LibraryScreen(
                                 playlist = openedPlaylist,
                                 playlistTracks = playlistTracks,
                                 currentTrackId = currentTrack?.id,
+                                context = context,
                                 onBack = { openedPlaylistId = null },
                                 onPlayAll = {
                                     if (playlistTracks.isNotEmpty()) {
@@ -1233,79 +1284,76 @@ fun LibraryScreen(
 @Composable
 private fun AlbumGridCard(
     album: AlbumGroup,
+    context: Context,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(AlbumCardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
+            .padding(12.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(116.dp)
-            ) {
-                TrackArtworkThumbnail(
-                    cacheKey = "album:${album.name}:${album.artist}",
-                    candidateTracks = album.tracks,
-                    fallbackIcon = Icons.Rounded.Album,
-                    contentDescription = "${album.name} album artwork",
-                    shape = RoundedCornerShape(16.dp),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    iconSize = 44.dp,
-                    maxDimPx = 360,
-                    modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(116.dp)
+        ) {
+            TrackArtworkThumbnail(
+                cacheKey = "album:${album.name}:${album.artist}",
+                candidateTracks = album.tracks,
+                fallbackIcon = Icons.Rounded.Album,
+                contentDescription = "${album.name} album artwork",
+                shape = AlbumArtShape,
+                context = context,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                iconSize = 44.dp,
+                maxDimPx = 240,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (album.hasFlac) {
+                Text(
+                    text = "FLAC",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), BadgeFlacShape)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
-                if (album.hasFlac) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            text = "FLAC",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = album.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = album.artist,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${album.tracks.size} ${if (album.tracks.size == 1) "song" else "songs"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
         }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = album.name,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = album.artist,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "${album.tracks.size} ${if (album.tracks.size == 1) "song" else "songs"}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
     }
 }
 
 @Composable
 private fun ArtistListCard(
     artist: ArtistGroup,
+    context: Context,
     onClick: () -> Unit,
     onShuffle: () -> Unit
 ) {
@@ -1317,125 +1365,114 @@ private fun ArtistListCard(
         else -> "${artist.soloTracks.size} solo ${if (artist.soloTracks.size == 1) "track" else "tracks"}"
     }
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(ArtistCardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(modifier = Modifier.size(50.dp)) {
-                TrackArtworkThumbnail(
-                    cacheKey = "artist:${artist.name}",
-                    candidateTracks = artist.tracks,
-                    fallbackIcon = if (!hasSolo && hasCollab) Icons.Rounded.Groups else Icons.Rounded.Person,
-                    contentDescription = "${artist.name} artwork",
-                    shape = CircleShape,
-                    containerColor = if (!hasSolo && hasCollab) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    iconTint = if (!hasSolo && hasCollab) {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    },
-                    iconSize = 26.dp,
-                    maxDimPx = 220,
-                    modifier = Modifier.fillMaxSize()
-                )
-                // Crisp artist / collab badge anchored to the avatar corner
-                Surface(
-                    shape = CircleShape,
-                    color = if (hasCollab && !hasSolo) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(19.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (hasCollab && !hasSolo) Icons.Rounded.Groups else Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = if (hasCollab && !hasSolo) {
-                                MaterialTheme.colorScheme.onTertiary
-                            } else {
-                                MaterialTheme.colorScheme.onPrimary
-                            },
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = artist.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+        Box(modifier = Modifier.size(50.dp)) {
+            TrackArtworkThumbnail(
+                cacheKey = "artist:${artist.name}",
+                candidateTracks = artist.tracks,
+                fallbackIcon = if (!hasSolo && hasCollab) Icons.Rounded.Groups else Icons.Rounded.Person,
+                contentDescription = "${artist.name} artwork",
+                shape = CircleShape,
+                context = context,
+                containerColor = if (!hasSolo && hasCollab) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                },
+                iconTint = if (!hasSolo && hasCollab) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
+                iconSize = 26.dp,
+                maxDimPx = 160,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Crisp artist / collab badge anchored to the avatar corner
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(19.dp)
+                    .background(
+                        color = if (hasCollab && !hasSolo) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        shape = CircleShape
                     )
-                    if (hasCollab) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer
-                        ) {
-                            Text(
-                                text = if (hasSolo) "SOLO + COLLAB" else "COLLAB",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} · $roleLabel",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (artist.hasFlac) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = "FLAC",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            IconButton(onClick = onShuffle) {
+            ) {
                 Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle ${artist.name}",
-                    tint = MaterialTheme.colorScheme.primary
+                    imageVector = if (hasCollab && !hasSolo) Icons.Rounded.Groups else Icons.Rounded.Person,
+                    contentDescription = null,
+                    tint = if (hasCollab && !hasSolo) {
+                        MaterialTheme.colorScheme.onTertiary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimary
+                    },
+                    modifier = Modifier.size(12.dp)
                 )
             }
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = artist.name,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (hasCollab) {
+                    Text(
+                        text = if (hasSolo) "SOLO + COLLAB" else "COLLAB",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.tertiaryContainer, ArtistTagShape)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            Text(
+                text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} · $roleLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (artist.hasFlac) {
+            Text(
+                text = "FLAC",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.primaryContainer, BadgeFlacShape)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        IconButton(onClick = onShuffle) {
+            Icon(
+                imageVector = Icons.Rounded.Shuffle,
+                contentDescription = "Shuffle ${artist.name}",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -1446,6 +1483,7 @@ private fun ArtistDetailView(
     currentTrackId: String?,
     likedTrackIds: Set<String> = emptySet(),
     coupledSongs: Map<String, String> = emptyMap(),
+    context: Context,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
@@ -1484,10 +1522,11 @@ private fun ArtistDetailView(
                         fallbackIcon = Icons.Rounded.Person,
                         contentDescription = "${artist.name} artwork",
                         shape = CircleShape,
+                        context = context,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                         iconSize = 26.dp,
-                        maxDimPx = 240,
+                        maxDimPx = 200,
                         modifier = Modifier.size(54.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1543,7 +1582,7 @@ private fun ArtistDetailView(
             contentPadding = PaddingValues(bottom = 14.dp)
         ) {
             if (artist.soloTracks.isNotEmpty()) {
-                item(key = "section_solo") {
+                item(key = "section_solo", contentType = "section_header") {
                     ArtistSectionHeader(
                         icon = Icons.Rounded.Person,
                         title = "Solo Tracks",
@@ -1551,12 +1590,17 @@ private fun ArtistDetailView(
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
-                items(artist.soloTracks, key = { "solo_${it.id}" }) { track ->
+                items(
+                    items = artist.soloTracks,
+                    key = { "solo_${it.id}" },
+                    contentType = { "song_row" }
+                ) { track ->
                     LibraryTrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
                         isLiked = track.id in likedTrackIds,
                         isCoupled = track.id in coupledSongs,
+                        context = context,
                         onClick = { onSelectTrack(track, artist.soloTracks) },
                         onToggleLike = { onToggleLike(track.id) },
                         onCoupleTrack = { onCoupleTrack(track) },
@@ -1570,7 +1614,7 @@ private fun ArtistDetailView(
             }
 
             if (artist.collabTracks.isNotEmpty()) {
-                item(key = "section_collab") {
+                item(key = "section_collab", contentType = "section_header") {
                     Spacer(modifier = Modifier.height(if (artist.soloTracks.isNotEmpty()) 10.dp else 0.dp))
                     ArtistSectionHeader(
                         icon = Icons.Rounded.Groups,
@@ -1579,13 +1623,18 @@ private fun ArtistDetailView(
                         tint = MaterialTheme.colorScheme.tertiary
                     )
                 }
-                items(artist.collabTracks, key = { "collab_${it.id}" }) { track ->
+                items(
+                    items = artist.collabTracks,
+                    key = { "collab_${it.id}" },
+                    contentType = { "song_row" }
+                ) { track ->
                     LibraryTrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
                         isLiked = track.id in likedTrackIds,
                         isCoupled = track.id in coupledSongs,
                         showCollabBadge = true,
+                        context = context,
                         onClick = { onSelectTrack(track, artist.collabTracks) },
                         onToggleLike = { onToggleLike(track.id) },
                         onCoupleTrack = { onCoupleTrack(track) },
@@ -1644,6 +1693,7 @@ private fun GroupDetailView(
     currentTrackId: String?,
     likedTrackIds: Set<String> = emptySet(),
     coupledSongs: Map<String, String> = emptyMap(),
+    context: Context,
     isCircularArt: Boolean,
     showTrackNumbers: Boolean = !isCircularArt,
     onBack: () -> Unit,
@@ -1678,10 +1728,11 @@ private fun GroupDetailView(
                         fallbackIcon = icon,
                         contentDescription = "$title artwork",
                         shape = if (isCircularArt) CircleShape else RoundedCornerShape(14.dp),
+                        context = context,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                         iconSize = 26.dp,
-                        maxDimPx = 240,
+                        maxDimPx = 200,
                         modifier = Modifier.size(54.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1736,7 +1787,11 @@ private fun GroupDetailView(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(bottom = 14.dp)
         ) {
-            items(tracks, key = { it.id }) { track ->
+            items(
+                items = tracks,
+                key = { it.id },
+                contentType = { "song_row" }
+            ) { track ->
                 LibraryTrackRow(
                     track = track,
                     isCurrent = track.id == currentTrackId,
@@ -1747,6 +1802,7 @@ private fun GroupDetailView(
                     } else {
                         null
                     },
+                    context = context,
                     onClick = { onSelectTrack(track) },
                     onToggleLike = { onToggleLike(track.id) },
                     onCoupleTrack = { onCoupleTrack(track) },
@@ -1765,6 +1821,7 @@ private fun GroupDetailView(
 private fun LibraryMiniPlayerBar(
     track: AudioTrack,
     isPlaying: Boolean,
+    context: Context,
     onPlayPause: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenPlayer: () -> Unit
@@ -1793,15 +1850,15 @@ private fun LibraryMiniPlayerBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TrackArtworkThumbnail(
-                cacheKey = "track:${track.uriString}",
-                candidateTracks = listOf(track),
+                track = track,
+                context = context,
                 fallbackIcon = Icons.Rounded.Album,
                 contentDescription = "${track.title} artwork",
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                 iconSize = 22.dp,
-                maxDimPx = 160,
+                maxDimPx = 140,
                 modifier = Modifier.size(42.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -1986,6 +2043,7 @@ private fun LibraryTrackRow(
     isCoupled: Boolean = false,
     showCollabBadge: Boolean = false,
     trackNumberBadge: Int? = null,
+    context: Context? = null,
     removeAction: (() -> Unit)? = null,
     onClick: () -> Unit,
     onToggleLike: (() -> Unit)? = null,
@@ -1998,170 +2056,151 @@ private fun LibraryTrackRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val parsedArtists = remember(track.artist) { ArtistParser.extract(track.artist) }
+    val subtitleText = remember(track.artist, track.durationMs) {
+        "${track.artist} · ${formatDurationMs(track.durationMs)}"
+    }
+    val colorScheme = MaterialTheme.colorScheme
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isCurrent) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (trackNumberBadge != null) {
-                Text(
-                    text = trackNumberBadge.toString(),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                        fontFeatureSettings = "tnum"
-                    ),
-                    color = if (isCurrent) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(26.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-            }
-            TrackArtworkThumbnail(
-                cacheKey = "track:${track.uriString}",
-                candidateTracks = listOf(track),
-                fallbackIcon = if (isCurrent) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                contentDescription = "${track.title} album art",
-                shape = RoundedCornerShape(10.dp),
-                containerColor = if (isCurrent) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                iconTint = if (isCurrent) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                },
-                iconSize = 20.dp,
-                maxDimPx = 160,
-                modifier = Modifier.size(44.dp),
-                overlayContent = if (isCurrent) {
-                    {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.42f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = "Currently playing",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                } else {
-                    null
-                }
+            .clip(TrackRowShape)
+            .background(
+                if (isCurrent) colorScheme.primaryContainer.copy(alpha = 0.55f) else colorScheme.surface
             )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${track.artist} · ${formatDurationMs(track.durationMs)}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (trackNumberBadge != null) {
+            Text(
+                text = trackNumberBadge.toString(),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(26.dp)
+            )
             Spacer(modifier = Modifier.width(6.dp))
-            if (isCoupled) {
-                Icon(
-                    imageVector = Icons.Rounded.Link,
-                    contentDescription = "Coupled song",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            if (isLiked) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = "Liked song",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            if (showCollabBadge || parsedArtists.isCollaboration) {
-                Surface(
-                    shape = RoundedCornerShape(7.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
-                ) {
-                    Text(
-                        text = "Collab",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            if (track.isFlac) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = "FLAC",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            if (removeAction != null) {
-                IconButton(onClick = removeAction) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Remove from playlist",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            } else {
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
+        }
+        TrackArtworkThumbnail(
+            track = track,
+            context = context,
+            fallbackIcon = if (isCurrent) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+            contentDescription = "${track.title} album art",
+            shape = TrackThumbShape,
+            containerColor = if (isCurrent) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+            iconTint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+            iconSize = 20.dp,
+            maxDimPx = 128,
+            modifier = Modifier.size(44.dp),
+            overlayContent = if (isCurrent) {
+                {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.42f)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Track options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "Currently playing",
+                            tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+            } else {
+                null
+            }
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        if (isCoupled) {
+            Icon(
+                imageVector = Icons.Rounded.Link,
+                contentDescription = "Coupled song",
+                tint = colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        if (isLiked) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = "Liked song",
+                tint = colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        if (showCollabBadge || parsedArtists.isCollaboration) {
+            Text(
+                text = "Collab",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onTertiaryContainer,
+                modifier = Modifier
+                    .background(colorScheme.tertiaryContainer.copy(alpha = 0.85f), BadgeCollabShape)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
+        if (track.isFlac) {
+            Text(
+                text = "FLAC",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colorScheme.onSecondaryContainer,
+                modifier = Modifier
+                    .background(colorScheme.secondaryContainer, BadgeFlacShape)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+        if (removeAction != null) {
+            IconButton(onClick = removeAction) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Remove from playlist",
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        } else {
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Track options",
+                        tint = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                // Compose DropdownMenu only when opened to avoid Popup/transition overhead on every row
+                if (menuExpanded) {
                     DropdownMenu(
-                        expanded = menuExpanded,
+                        expanded = true,
                         onDismissRequest = { menuExpanded = false },
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        shape = TrackRowShape,
+                        containerColor = colorScheme.surfaceContainerHigh
                     ) {
                         if (onToggleLike != null) {
                             DropdownMenuItem(
@@ -2170,7 +2209,7 @@ private fun LibraryTrackRow(
                                     Icon(
                                         imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         contentDescription = null,
-                                        tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (isLiked) colorScheme.primary else colorScheme.onSurfaceVariant
                                     )
                                 },
                                 onClick = {
@@ -2186,7 +2225,7 @@ private fun LibraryTrackRow(
                                     Icon(
                                         imageVector = Icons.Rounded.Link,
                                         contentDescription = null,
-                                        tint = if (isCoupled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (isCoupled) colorScheme.primary else colorScheme.onSurfaceVariant
                                     )
                                 },
                                 onClick = {
@@ -2298,13 +2337,13 @@ private fun LibraryPlaylistsOverview(
             contentPadding = PaddingValues(bottom = 14.dp)
         ) {
             // Pinned Smart Playlist: Liked Songs
-            item(key = "smart_liked_songs") {
+            item(key = "smart_liked_songs", contentType = "smart_card") {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = PlaylistCardShape,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(PlaylistCardShape)
                         .clickable(onClick = onOpenLikedSongs)
                 ) {
                     Row(
@@ -2347,13 +2386,13 @@ private fun LibraryPlaylistsOverview(
             }
 
             // Coupled Songs quick manager card
-            item(key = "smart_coupled_songs") {
+            item(key = "smart_coupled_songs", contentType = "smart_card") {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = PlaylistCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(PlaylistCardShape)
                         .clickable(onClick = onOpenCoupledSongs)
                 ) {
                     Row(
@@ -2389,14 +2428,18 @@ private fun LibraryPlaylistsOverview(
                 }
             }
 
-            items(playlists, key = { it.id }) { playlist ->
+            items(
+                items = playlists,
+                key = { it.id },
+                contentType = { "playlist_row" }
+            ) { playlist ->
                 val availableCount = playlist.trackIds.count { it in tracksById }
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = PlaylistCardShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(PlaylistCardShape)
                         .clickable { onOpenPlaylist(playlist) }
                 ) {
                     Row(
@@ -2451,6 +2494,7 @@ private fun LibraryPlaylistDetail(
     playlist: Playlist,
     playlistTracks: List<AudioTrack>,
     currentTrackId: String?,
+    context: Context,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShufflePlay: () -> Unit,
@@ -2530,10 +2574,15 @@ private fun LibraryPlaylistDetail(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 14.dp)
             ) {
-                items(playlistTracks, key = { it.id }) { track ->
+                items(
+                    items = playlistTracks,
+                    key = { it.id },
+                    contentType = { "song_row" }
+                ) { track ->
                     LibraryTrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
+                        context = context,
                         removeAction = { onRemoveTrack(track) },
                         onClick = { onSelectTrack(track) },
                         onPlayNext = { onPlayNext(track) },
@@ -2605,7 +2654,11 @@ private fun LibAddTrackToPlaylistDialog(
                             .heightIn(max = 200.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        items(playlists, key = { it.id }) { pl ->
+                        items(
+                            items = playlists,
+                            key = { it.id },
+                            contentType = { "playlist_picker_row" }
+                        ) { pl ->
                             val alreadyIn = track.id in pl.trackIds
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -2673,6 +2726,7 @@ private fun LibAddMultipleTracksDialog(
     onToggleTrack: (trackId: String, currentlyInPlaylist: Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val playlistTrackSet = remember(playlist.trackIds) { playlist.trackIds.toSet() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit \"${playlist.name}\"", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -2686,8 +2740,12 @@ private fun LibAddMultipleTracksDialog(
                         .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(allTracks, key = { it.id }) { track ->
-                        val checked = track.id in playlist.trackIds
+                    items(
+                        items = allTracks,
+                        key = { it.id },
+                        contentType = { "track_check_row" }
+                    ) { track ->
+                        val checked = track.id in playlistTrackSet
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

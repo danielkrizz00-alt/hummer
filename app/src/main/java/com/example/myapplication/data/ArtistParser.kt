@@ -1,5 +1,7 @@
 package com.example.myapplication.data
 
+import java.util.concurrent.ConcurrentHashMap
+
 data class ParsedArtists(
     val primaryArtist: String,
     val allArtists: List<String>,
@@ -12,8 +14,13 @@ data class ParsedArtists(
  * "Kendrick Lamar, SZA", "Calvin Harris & Dua Lipa", "A; B / C") into individual
  * canonical artist entries while protecting well-known duo/band names that contain
  * punctuation such as '&', ',', '+', or '/'.
+ *
+ * Pre-compiles all entity regexes once and memoizes parsed results for O(1) lookups
+ * during Library scrolling and grouping.
  */
 object ArtistParser {
+
+    private const val MAX_CACHE_ENTRIES = 2048
 
     private val protectedEntities = listOf(
         "AC/DC",
@@ -56,6 +63,25 @@ object ArtistParser {
         "A\$AP Ferg"
     )
 
+    private val protectedExactMap: Map<String, String> =
+        protectedEntities.associateBy { it.lowercase() }
+
+    private data class ProtectedPattern(
+        val token: String,
+        val entity: String,
+        val regex: Regex
+    )
+
+    // Pre-compiled once instead of compiling 38 Regex objects on every extract() call
+    private val protectedPatterns: List<ProtectedPattern> =
+        protectedEntities.mapIndexed { idx, entity ->
+            ProtectedPattern(
+                token = "HUMMERENTITY${idx}TOKEN",
+                entity = entity,
+                regex = Regex("(?i)\\b${Regex.escape(entity)}\\b")
+            )
+        }
+
     // Matches explicit collaboration markers like feat., ft., featuring, with, vs., versus
     // Requires a word boundary + separator before the keyword so names like "Daft Punk" or "Swift" are never split.
     private val featPrefixRegex = Regex(
@@ -72,19 +98,36 @@ object ArtistParser {
         """(?i)^.+?\s+(?:&|\+|and)\s+the\s+.+$"""
     )
 
+    private val multiSpaceRegex = Regex("\\s+")
+
+    private val unknownArtistResult = ParsedArtists(
+        primaryArtist = "Unknown Artist",
+        allArtists = listOf("Unknown Artist"),
+        collaborators = emptyList(),
+        isCollaboration = false
+    )
+
+    private val parseCache = ConcurrentHashMap<String, ParsedArtists>(256)
+
     fun extract(rawArtist: String?): ParsedArtists {
         val cleaned = rawArtist?.trim().orEmpty()
         if (cleaned.isBlank() || cleaned.equals("Unknown Artist", ignoreCase = true)) {
-            return ParsedArtists(
-                primaryArtist = "Unknown Artist",
-                allArtists = listOf("Unknown Artist"),
-                collaborators = emptyList(),
-                isCollaboration = false
-            )
+            return unknownArtistResult
         }
 
+        parseCache[cleaned]?.let { return it }
+
+        val computed = computeExtract(cleaned)
+        if (parseCache.size >= MAX_CACHE_ENTRIES) {
+            parseCache.clear()
+        }
+        parseCache[cleaned] = computed
+        return computed
+    }
+
+    private fun computeExtract(cleaned: String): ParsedArtists {
         // Fast path: whole string is a known protected band/duo or "<Name> & The <Band>"
-        val exactProtected = protectedEntities.firstOrNull { it.equals(cleaned, ignoreCase = true) }
+        val exactProtected = protectedExactMap[cleaned.lowercase()]
         if (exactProtected != null) {
             return ParsedArtists(
                 primaryArtist = exactProtected,
@@ -93,6 +136,23 @@ object ArtistParser {
                 isCollaboration = false
             )
         }
+
+        // Fast path: plain single artist name with no collaboration markers or delimiters
+        val mightHaveSpecialDelimiter = cleaned.indexOfAny(charArrayOf(',', ';', '/', '&', '+', '×', '(', '[')) >= 0 ||
+            cleaned.contains("feat", ignoreCase = true) ||
+            cleaned.contains("ft.", ignoreCase = true) ||
+            cleaned.contains(" with ", ignoreCase = true) ||
+            cleaned.contains(" vs", ignoreCase = true) ||
+            cleaned.contains(" x ", ignoreCase = true)
+        if (!mightHaveSpecialDelimiter) {
+            return ParsedArtists(
+                primaryArtist = cleaned,
+                allArtists = listOf(cleaned),
+                collaborators = emptyList(),
+                isCollaboration = false
+            )
+        }
+
         if (!cleaned.contains("feat", ignoreCase = true) &&
             !cleaned.contains("ft.", ignoreCase = true) &&
             !cleaned.contains(";") &&
@@ -109,13 +169,11 @@ object ArtistParser {
         // Mask protected band/artist names with placeholders before splitting
         var working = cleaned
         val placeholderMap = linkedMapOf<String, String>()
-        protectedEntities.forEachIndexed { idx, entity ->
-            val escaped = Regex.escape(entity)
-            val entityRegex = Regex("(?i)\\b$escaped\\b")
-            if (entityRegex.containsMatchIn(working)) {
-                val token = "HUMMERENTITY${idx}TOKEN"
-                placeholderMap[token] = entity
-                working = entityRegex.replace(working, token)
+        for (i in protectedPatterns.indices) {
+            val p = protectedPatterns[i]
+            if (working.contains(p.entity, ignoreCase = true) && p.regex.containsMatchIn(working)) {
+                placeholderMap[p.token] = p.entity
+                working = p.regex.replace(working, p.token)
             }
         }
 
@@ -141,7 +199,7 @@ object ArtistParser {
 
             delimiterRegex.split(trimmed).forEach { part ->
                 val restored = restorePlaceholders(part.trim().trim('(', ')', '[', ']'), placeholderMap)
-                    .replace(Regex("\\s+"), " ")
+                    .replace(multiSpaceRegex, " ")
                     .trim()
                 if (restored.isNotBlank()) {
                     collected.add(restored)
@@ -150,12 +208,15 @@ object ArtistParser {
         }
 
         splitAndCollect(withoutFeat)
-        featuredSegments.forEach { splitAndCollect(it) }
+        for (i in featuredSegments.indices) {
+            splitAndCollect(featuredSegments[i])
+        }
 
         // Deduplicate case-insensitively while preserving first-seen casing & order
         val deduped = mutableListOf<String>()
         val seenLower = hashSetOf<String>()
-        for (artist in collected) {
+        for (i in collected.indices) {
+            val artist = collected[i]
             val key = artist.lowercase()
             if (seenLower.add(key)) {
                 deduped.add(artist)
@@ -184,6 +245,7 @@ object ArtistParser {
     fun isCollaboration(rawArtist: String?): Boolean = extract(rawArtist).isCollaboration
 
     private fun restorePlaceholders(text: String, map: Map<String, String>): String {
+        if (map.isEmpty()) return text
         var result = text
         map.forEach { (token, original) ->
             result = result.replace(token, original)
