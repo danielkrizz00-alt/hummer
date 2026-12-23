@@ -19,9 +19,3 @@ local.properties
 *.aab
 *.jks
 *.keystore
-
-# Excluded proprietary engines (Haptic Engine & AutoMix)
-app/src/main/java/com/example/myapplication/haptics/
-app/src/main/java/com/example/myapplication/playback/MediaHapticAudioProcessor.kt
-app/src/main/java/com/example/myapplication/playback/AutoMixAnalyzer.kt
-app/src/main/java/com/example/myapplication/playback/CrossfadeAutoMixEngine.kt

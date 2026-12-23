@@ -39,7 +39,7 @@
 
 **Hummer** is a modern, offline-first Android music player engineered for audiophiles and tactile listening experiences. Built with **Jetpack Compose (Material 3 Expressive)** and **AndroidX Media3**, Hummer pairs bit-accurate lossless FLAC playback with an interactive vinyl turntable in portrait mode, an edge-to-edge stereo cassette deck in landscape mode, word-synchronized FLAC lyrics, a multi-band hardware equalizer, and a real-time 3-band haptic engine tuned for flagship LRA actuators.
 
-> **Note:** This repository contains the Hummer Android app codebase. The proprietary **Adaptive Haptic Engine** and **AutoMix / Crossfade Engine** modules are intentionally excluded from the public repository; prebuilt APKs with full functionality are available on the [Releases](../../releases) page.
+> **Open Source:** The complete Hummer Android app codebase—including the **Adaptive Haptic Engine** and **AutoMix / Crossfade Engine**—is fully public and open source under GPL-3.0. Prebuilt APKs are also available on the [Releases](../../releases) page.
 
 ---
 
